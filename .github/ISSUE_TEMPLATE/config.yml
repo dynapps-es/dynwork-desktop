@@ -1,0 +1,8 @@
+blank_issues_enabled: false
+contact_links:
+  - name: Report a security vulnerability
+    url: https://github.com/dynapps-es/dynwork-desktop/security/advisories/new
+    about: Privately, never in a public issue.
+  - name: How to report (and what never to publish)
+    url: https://github.com/dynapps-es/dynwork-desktop/blob/main/CONTRIBUTING.md
+    about: Read this before your first issue. Assistants such as Claude follow .github/REPORTING.md.

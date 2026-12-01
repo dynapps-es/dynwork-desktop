@@ -137,7 +137,15 @@ What a build checks before packing:
   that platform sees them.
 - `GITHUB_TOKEN` is read-only by default; only the publish job gets `contents: write`, and it runs no code from GitLab.
 
-## Contributing
+## Reporting bugs and proposing features
+
+Bugs and feature requests are welcome as issues here, from the forms in
+[New issue](https://github.com/dynapps-es/dynwork-desktop/issues/new/choose). This repository is public: read
+[CONTRIBUTING.md](CONTRIBUTING.md) before your first issue, above all what never to publish. An assistant such as
+Claude can open the issue for you by following [.github/REPORTING.md](.github/REPORTING.md). New issues are labelled
+and assigned by `.github/workflows/issues.yml`.
+
+## Contributing code
 
 Do not open pull requests with code here: they cannot change Dynwork, which is built from GitLab. Only the build
 workflows live in this repository, and only the Dynapps AI leads change them.
