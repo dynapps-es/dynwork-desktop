@@ -50,11 +50,11 @@ A closed issue that describes your bug again is a regression: open a new one and
 | --- | --- | --- |
 | It is | Dynwork fails, breaks or does something it should not | Dynwork works, and you want it to do something new or better |
 | Form | [Bug report](https://github.com/dynapps-es/dynwork-desktop/issues/new?template=1-bug-report.yml) | [Feature request](https://github.com/dynapps-es/dynwork-desktop/issues/new?template=2-feature-request.yml) |
-| What it needs | What happened, steps to reproduce, expected behavior, how often, impact, area, system and version, screenshots or the error text | The problem or need first, then the proposed solution, how you do it today, who benefits, how often it would be used, area |
+| What it needs | What happened, steps to reproduce, expected behavior, how often, impact and any workaround, area, system and version, screenshots or the error text | The problem or need first, then the proposed solution, how you do it today, who benefits, how often it would be used, area |
 | Success means | It is reproduced and fixed | It is decided, and built or declined with a reason |
 
-Issues are written in English. Write what you saw or need, not the fix you imagine: the cause and the design are the
-maintainers' to find.
+Issues are written in English. Write what you saw and what you expected, or the need and the behavior you would like;
+do not guess the cause or how to build it, which are the maintainers' to find.
 
 ### Titles
 

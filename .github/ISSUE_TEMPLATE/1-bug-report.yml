@@ -61,6 +61,12 @@ body:
         - Cosmetic
     validations:
       required: true
+  - type: textarea
+    id: workaround
+    attributes:
+      label: Workaround
+      description: How you still get the task done, if you can. Leave it empty if there is no way.
+      placeholder: Splitting the PDF in two smaller files works.
   - type: dropdown
     id: area
     attributes:
