@@ -12,8 +12,9 @@ example in Claude Desktop), skip to "Without the CLI" at the end.
 
 1. **The repository is public.** Nothing that identifies a customer, a project or a person outside Dynapps goes into
    the issue: no customer names, Odoo data, emails, phone numbers, file contents, tokens, passwords, codes, internal
-   URLs or paths with a person's name. Rewrite such details generically ("a customer's sales order", "the customer's
-   Odoo"). If the person wants to attach a screenshot, remind them to crop and blur it first.
+   URLs or paths with a person's name. Leave out whatever is not needed to reproduce the problem or explain the need;
+   when the context does matter, describe it generically ("a customer's sales order", "the customer's Odoo"). If the
+   person wants to attach a screenshot, remind them to crop and blur it first.
 2. **Nothing is published without the person's yes.** Show the full title and body, or the comment, before you send
    it, and send it only after they approve it.
 3. **Never ask for or type a password, a token or a one-time code.** Signing in happens in the person's browser.
@@ -89,14 +90,27 @@ into their own terminal (Terminal on macOS and Linux, PowerShell on Windows) and
 
 Ask only what you still need, in a few short questions:
 
-- **Bug**: what happened, the exact steps from an open Dynwork, what they expected, how often (every time, sometimes,
-  only once), the impact (blocks their work with no workaround, annoying with a workaround, cosmetic), the area, the
-  operating system and its version, the Dynwork version, and the provider and model if it matters. The Dynwork version
-  is in the Dynwork menu › About Dynwork (Help › About on Windows and Linux); on macOS
-  `defaults read /Applications/Dynwork.app/Contents/Info.plist CFBundleShortVersionString` also gives it, and on Debian
-  or Ubuntu `dpkg-query -W -f='${Version}\n' dynwork`.
+- **Bug**: what happened, the exact steps from an open Dynwork, what they expected, how often, the impact, any
+  workaround, the area, the operating system and its version, the Dynwork version, and the provider and model if the
+  problem happened in a conversation.
+  - **How often**: ask whether it failed on every attempt. *Every time* means every attempt failed; *Sometimes*, some
+    attempts worked.
+  - **Impact**: *Blocks my work, no workaround* when they cannot get the task done at all; *Annoying, there is a
+    workaround* when they can still get it done another way (write that way under **Workaround**); *Cosmetic* when it
+    only looks wrong. Restarting the session or the app counts as a workaround only if the task then succeeds.
+  - **Dynwork version and channel**: ask which app they use, Dynwork, Dynwork Canary or Dynwork Beta, and read the
+    version in its menu › About (Help › About on Windows and Linux). On macOS
+    `defaults read "/Applications/<app name>.app/Contents/Info.plist" CFBundleShortVersionString` gives it for that
+    app; list `/Applications/Dynwork*.app` first, since several channels can be installed side by side. On Debian or
+    Ubuntu, `dpkg-query -W -f='${Version}\n' dynwork`.
+  - **System details**: the operating system version and chip (for example `macOS 26.1, Apple Silicon`), then the
+    provider and model if it happened in a conversation (`Claude Agent, Claude Sonnet`). Ask for the provider if they
+    only name the model.
 - **Feature**: the problem or need first (what they are trying to do and why it is hard today), then what they would
-  like Dynwork to do, how they do it today, who benefits, how often they would use it, and the area.
+  like Dynwork to do, how they do it today, who benefits (one or more groups), how often they would use it, and the
+  area. Describe the behavior they want, not how to build it.
+- **Internal test team**: tick the last box only if the person says they are on the Dynapps internal test team, or the
+  prompt that brought you here says so. If you do not know, ask.
 
 The areas are: Sign-in and Governance, Chat and sessions, Models and providers, Claude Agent, Connectors (MCP), Skills
 and agents, Files and projects, Scheduled tasks, Install and updates, Interface and design, Performance, Other.
@@ -145,6 +159,8 @@ Every time | Sometimes | Only once
 
 Blocks my work, no workaround | Annoying, there is a workaround | Cosmetic
 
+### Workaround
+
 ### Area
 
 <one of the areas, exactly as written above>
@@ -177,7 +193,8 @@ Feature:
 
 ### Who benefits
 
-Consultants and project managers, Sales and marketing, Developers, Management and administration, Everyone
+<one or more of: Consultants and project managers, Sales and marketing, Developers, Management and administration,
+Everyone; separated by commas>
 
 ### How often you would use it
 
@@ -196,9 +213,13 @@ Several times a day | Weekly | Occasionally
 - [X] I am part of the Dynapps internal test team.
 ```
 
+Under **How often**, **Impact**, **Operating system**, **How often you would use it** and **Area**, write exactly one of
+the listed values and nothing else on that line: the repository reads them to label the issue, and any extra word
+leaves the label off without warning.
+
 Leave the last box out if the person is not on the Dynapps internal test team. Check the draft once more against the
-first rule, then show the title and body to the person, translated for them if they do not read English, and wait for
-their yes.
+first rule, then show the person the exact English title and body that will be published, with a translation next to
+it if they do not read English, and wait for their yes. They approve the English text, not the translation.
 
 ## 6. Create it and add the screenshots
 
@@ -206,7 +227,9 @@ their yes.
 gh issue create -R dynapps-es/dynwork-desktop --title "<title>" --body-file <file>
 ```
 
-Do not pass labels, assignees or a type: the repository adds them. The CLI cannot attach images, so if the person has
+Do not pass labels, assignees or a type: the repository's workflow adds them some 15 seconds after the issue is
+created. An issue without labels right after creating it is expected; never add or change them yourself. The CLI cannot
+attach images, so if the person has
 screenshots, open the issue in their browser with `gh issue view <number> -R dynapps-es/dynwork-desktop --web` and tell
 them to drag the images into a new comment, after cropping or blurring anything private, and press **Comment**.
 
