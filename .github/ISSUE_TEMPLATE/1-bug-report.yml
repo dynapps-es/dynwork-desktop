@@ -1,0 +1,122 @@
+name: Bug report
+description: Something in Dynwork fails, breaks or does not do what it should.
+title: "[Bug] "
+type: Bug
+labels: ["bug", "status: needs-triage"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        **This repository is public: anyone on the internet can read this issue.**
+        Never include customer names, customer data, emails, phone numbers, Odoo records, file contents, tokens,
+        passwords or internal URLs, in the text or in a screenshot. Crop or blur screenshots before attaching them.
+
+        Write in English. Search the [existing issues](https://github.com/dynapps-es/dynwork-desktop/issues?q=is%3Aissue)
+        first: if the same problem is already reported, add a comment there instead of opening a new one.
+        Security problems are never reported here: use [a private report](https://github.com/dynapps-es/dynwork-desktop/security/advisories/new).
+  - type: textarea
+    id: summary
+    attributes:
+      label: What happened
+      description: One or two sentences. What you saw, not what you think the cause is.
+      placeholder: The answer stops halfway and the chat shows "Connection lost" when I switch to Claude Agent.
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce
+      description: The exact steps, starting from an open Dynwork.
+      placeholder: |
+        1. Open a new session.
+        2. Pick Claude Agent as the provider.
+        3. Ask anything that takes more than a minute.
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: Expected behavior
+      placeholder: The answer finishes.
+    validations:
+      required: true
+  - type: dropdown
+    id: frequency
+    attributes:
+      label: How often
+      options:
+        - Every time
+        - Sometimes
+        - Only once
+    validations:
+      required: true
+  - type: dropdown
+    id: impact
+    attributes:
+      label: Impact
+      description: How much it gets in the way of your work.
+      options:
+        - Blocks my work, no workaround
+        - Annoying, there is a workaround
+        - Cosmetic
+    validations:
+      required: true
+  - type: dropdown
+    id: area
+    attributes:
+      label: Area
+      options:
+        - Sign-in and Governance
+        - Chat and sessions
+        - Models and providers
+        - Claude Agent
+        - Connectors (MCP)
+        - Skills and agents
+        - Files and projects
+        - Scheduled tasks
+        - Install and updates
+        - Interface and design
+        - Performance
+        - Other
+    validations:
+      required: true
+  - type: dropdown
+    id: os
+    attributes:
+      label: Operating system
+      options:
+        - macOS
+        - Windows
+        - Linux
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: Dynwork version
+      description: Dynwork menu › About Dynwork (Help › About on Windows and Linux).
+      placeholder: 0.8.0
+    validations:
+      required: true
+  - type: input
+    id: system
+    attributes:
+      label: System details
+      description: Operating system version and, if it matters, the provider and model you were using.
+      placeholder: macOS 26.1, Apple Silicon · Claude Agent, Claude Sonnet
+  - type: textarea
+    id: evidence
+    attributes:
+      label: Screenshots and logs
+      description: Drag images here and paste the error text. Check that nothing in them identifies a customer or a person.
+      placeholder: Paste the exact error message here.
+  - type: checkboxes
+    id: checks
+    attributes:
+      label: Before submitting
+      options:
+        - label: I searched the existing issues and this is not reported yet.
+          required: true
+        - label: Nothing in this issue, including screenshots, contains customer data, personal data, tokens or internal URLs.
+          required: true
+        - label: I am part of the Dynapps internal test team.

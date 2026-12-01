@@ -1,0 +1,93 @@
+name: Feature request
+description: Propose an improvement or something new for Dynwork.
+title: "[Feature] "
+type: Feature
+labels: ["enhancement", "status: needs-triage"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        **This repository is public: anyone on the internet can read this issue.**
+        Never include customer names, customer data, emails, phone numbers, Odoo records, file contents, tokens,
+        passwords or internal URLs, in the text or in a mockup. Describe the need with generic examples.
+
+        Write in English. Search the [existing issues](https://github.com/dynapps-es/dynwork-desktop/issues?q=is%3Aissue)
+        first: if the same idea is already proposed, add a comment there with what you would add instead of opening a new one.
+  - type: textarea
+    id: problem
+    attributes:
+      label: Problem or need
+      description: What you are trying to do and why it is hard today. Start from the need, not from the solution.
+      placeholder: When I prepare a weekly client update I have to open five past sessions to find what we decided.
+    validations:
+      required: true
+  - type: textarea
+    id: proposal
+    attributes:
+      label: Proposed solution
+      description: What you would like Dynwork to do. How it should look or behave, if you have an idea.
+      placeholder: Let me search all my past sessions by keyword from the sidebar.
+    validations:
+      required: true
+  - type: textarea
+    id: workaround
+    attributes:
+      label: How you do it today
+      description: The workaround you use now, or "none".
+  - type: dropdown
+    id: role
+    attributes:
+      label: Who benefits
+      multiple: true
+      options:
+        - Consultants and project managers
+        - Sales and marketing
+        - Developers
+        - Management and administration
+        - Everyone
+    validations:
+      required: true
+  - type: dropdown
+    id: frequency
+    attributes:
+      label: How often you would use it
+      options:
+        - Several times a day
+        - Weekly
+        - Occasionally
+    validations:
+      required: true
+  - type: dropdown
+    id: area
+    attributes:
+      label: Area
+      options:
+        - Sign-in and Governance
+        - Chat and sessions
+        - Models and providers
+        - Claude Agent
+        - Connectors (MCP)
+        - Skills and agents
+        - Files and projects
+        - Scheduled tasks
+        - Install and updates
+        - Interface and design
+        - Performance
+        - Other
+    validations:
+      required: true
+  - type: textarea
+    id: mockups
+    attributes:
+      label: Mockups or examples
+      description: Optional. Drag images here. Check that nothing in them identifies a customer or a person.
+  - type: checkboxes
+    id: checks
+    attributes:
+      label: Before submitting
+      options:
+        - label: I searched the existing issues and this is not proposed yet.
+          required: true
+        - label: Nothing in this issue, including images, contains customer data, personal data, tokens or internal URLs.
+          required: true
+        - label: I am part of the Dynapps internal test team.

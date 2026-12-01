@@ -1,0 +1,86 @@
+# Labels, types and assigns new issues, so an issue opened with the GitHub CLI ends up like one opened from a form.
+# A reporter without write access cannot set labels or a type from the CLI: GitHub drops them silently.
+# It reads the title prefix ([Bug] or [Feature]) and the form's headings in the body (CONTRIBUTING.md). It never removes a
+# label a person set, and it runs no code from the issue.
+name: issues
+
+on:
+  issues:
+    types: [opened, edited, reopened]
+  issue_comment:
+    types: [created]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: issue-${{ github.event.issue.number }}
+
+jobs:
+  triage:
+    if: github.event_name == 'issues' && !github.event.issue.pull_request
+    runs-on: ubuntu-latest
+    permissions:
+      issues: write
+    steps:
+      - uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
+        with:
+          script: |
+            const issue = context.payload.issue
+            const title = issue.title.trim()
+            const body = issue.body ?? ""
+            const kind = /^\[bug\]/i.test(title) ? "Bug" : /^\[feature\]/i.test(title) ? "Feature" : undefined
+
+            const field = (heading) => {
+              const match = body.match(new RegExp(`^###\\s+${heading}\\s*\\n+([\\s\\S]*?)(?=\\n###\\s|$)`, "m"))
+              return match?.[1].trim()
+            }
+            const areas = {
+              "Sign-in and Governance": "area: sign-in",
+              "Chat and sessions": "area: chat",
+              "Models and providers": "area: models",
+              "Claude Agent": "area: claude-agent",
+              "Connectors (MCP)": "area: connectors",
+              "Skills and agents": "area: skills-agents",
+              "Files and projects": "area: files",
+              "Scheduled tasks": "area: scheduled",
+              "Install and updates": "area: install-update",
+              "Interface and design": "area: ui",
+              "Performance": "area: performance",
+            }
+            const systems = { macOS: "os: macos", Windows: "os: windows", Linux: "os: linux" }
+
+            const labels = [
+              kind === "Bug" ? "bug" : undefined,
+              kind === "Feature" ? "enhancement" : undefined,
+              areas[field("Area")],
+              systems[field("Operating system")],
+              /-\s*\[x\]\s*I am part of the Dynapps internal test team/i.test(body) ? "internal-test" : undefined,
+              context.payload.action === "opened" ? "status: needs-triage" : undefined,
+            ].filter((label) => label !== undefined)
+            const current = new Set(issue.labels.map((label) => label.name))
+            const missing = labels.filter((label) => !current.has(label))
+            const target = { owner: context.repo.owner, repo: context.repo.repo, issue_number: issue.number }
+
+            if (missing.length > 0) await github.rest.issues.addLabels({ ...target, labels: missing })
+            if (kind !== undefined && issue.type?.name !== kind)
+              await github.request("PATCH /repos/{owner}/{repo}/issues/{issue_number}", { ...target, type: kind })
+            if (context.payload.action === "opened" && issue.assignees.length === 0)
+              await github.rest.issues.addAssignees({ ...target, assignees: ["dgomezquilon"] })
+
+  answered:
+    # The reporter answered a question: the issue goes back to triage.
+    if: >-
+      github.event_name == 'issue_comment' && !github.event.issue.pull_request &&
+      github.event.comment.user.id == github.event.issue.user.id &&
+      contains(github.event.issue.labels.*.name, 'status: needs-info')
+    runs-on: ubuntu-latest
+    permissions:
+      issues: write
+    steps:
+      - uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
+        with:
+          script: |
+            const target = { owner: context.repo.owner, repo: context.repo.repo, issue_number: context.payload.issue.number }
+            await github.rest.issues.removeLabel({ ...target, name: "status: needs-info" })
+            await github.rest.issues.addLabels({ ...target, labels: ["status: needs-triage"] })
