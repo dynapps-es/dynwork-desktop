@@ -34,7 +34,8 @@ REPO = "dynapps-es/dynwork-desktop"
 API = "https://api.github.com"
 INSTALLATION = 191175756
 BOT = "dynwork-triage[bot]"
-OWNERS = {"dgomezquilon", "jvargass"}
+UX_OWNER = "Elenasoler"
+OWNERS = {"dgomezquilon", "jvargass", UX_OWNER}
 MARKER = re.compile(r"<!-- dynwork-triage:v1:(accept|needs-info|close|needs-maintainer) -->\s*$")
 DECISIONS = {"accept", "needs-info", "close", "needs-maintainer"}
 PRIORITIES = {"critical", "high", "medium", "low"}
@@ -225,6 +226,8 @@ def check(proposal, issue, repo_labels, issues):
     owners = [o for o in (owner if isinstance(owner, list) else [owner]) if o]
     if any(o not in OWNERS for o in owners):
         reasons.append("owner outside the allowed list")
+    if UX_OWNER in owners and not (decision == "needs-maintainer" and proposal.get("ux_decision") is True):
+        reasons.append("the UX/UI owner only reviews UX/UI decisions")
     confidence = proposal.get("confidence") if isinstance(proposal.get("confidence"), (int, float)) else 0
     if decision == "close" and (confidence < 0.9 or proposal.get("close_reason") not in ("duplicate", "not_planned")):
         reasons.append("closing needs confidence 0.9 and a known reason")
@@ -252,6 +255,14 @@ def check(proposal, issue, repo_labels, issues):
         line = "@jvargass, this also needs work in the Agent Farm; please check the farm side."
         comment = re.sub(r"\n?(\*\*What happens next:\*\*)", f"\n{line}\n\n\\1", comment, count=1)
         notes.append("added the Agent Farm owner's mention")
+    # A UX/UI decision (what a screen is for, what it shows and where): the product owner and the UX/UI owner review it.
+    ux = decision == "needs-maintainer" and proposal.get("ux_decision") is True
+    if ux:
+        owners = list(dict.fromkeys([*owners, "dgomezquilon", UX_OWNER]))
+        if f"@{UX_OWNER}" not in comment:
+            line = f"@{UX_OWNER}, this needs a UX/UI decision; please review it with @dgomezquilon."
+            comment = re.sub(r"\n?(\*\*What happens next:\*\*)", f"\n{line}\n\n\\1", comment, count=1)
+            notes.append("added the UX/UI owner's mention")
     return {
         "number": issue["number"],
         "title": issue["title"],
@@ -261,7 +272,7 @@ def check(proposal, issue, repo_labels, issues):
         "priority": priority,
         "close_reason": proposal.get("close_reason") if decision == "close" else None,
         "duplicate_of": proposal.get("duplicate_of") if decision == "close" else None,
-        "labels": labels_for(decision, kind, proposal, repo_labels),
+        "labels": labels_for(decision, kind, {**proposal, "ux_decision": ux}, repo_labels),
         "comment": comment.strip(),
         "question": (proposal.get("question") or proposal.get("question_es") or "").strip()[:300],
         "note": "; ".join(notes),
@@ -356,6 +367,8 @@ def labels_for(decision, kind, proposal, repo_labels):
         add.append("duplicate" if proposal.get("close_reason") == "duplicate" else "wontfix")
     if decision == "needs-maintainer":
         add.append("status: needs-maintainer")
+        if proposal.get("ux_decision"):
+            add.append("needs: ux")
         remove = []
     return {"add": [label for label in add if label in repo_labels], "remove": remove}
 
@@ -369,7 +382,7 @@ def write(final, token):
     for label in final["labels"]["remove"]:
         call("DELETE", f"/repos/{REPO}/issues/{n}/labels/{urllib.parse.quote(label)}", token, ok=(200, 404))
     if final["decision"] in ("accept", "needs-maintainer") and final["owners"]:
-        call("POST", f"/repos/{REPO}/issues/{n}/assignees", token, {"assignees": final["owners"][:1]})
+        call("POST", f"/repos/{REPO}/issues/{n}/assignees", token, {"assignees": final["owners"][:3]})
     if final["decision"] == "close":
         reason = "duplicate" if final["close_reason"] == "duplicate" else "not_planned"
         call("PATCH", f"/repos/{REPO}/issues/{n}", token, {"state": "closed", "state_reason": reason})
@@ -511,7 +524,7 @@ def pages(path, token):
 _comments = {}
 TOKEN = None
 EVALS = None
-TRIAGE_LABELS = re.compile(r"^(status: |priority: |triage: )|^(duplicate|wontfix|invalid)$")
+TRIAGE_LABELS = re.compile(r"^(status: |priority: |triage: |needs: )|^(duplicate|wontfix|invalid)$")
 
 
 # ---- the reference cases (evals.json): the bot is scored on them before a change of rules, prompt or model ----
