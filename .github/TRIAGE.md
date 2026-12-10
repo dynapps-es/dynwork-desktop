@@ -61,18 +61,23 @@ Only when it is **clearly** a duplicate of another issue, or **clearly** outside
 
 ### D. Needs a maintainer
 
-**Whenever it is debatable.** Any of these is enough:
+For decisions about **whether** to do something or **what** the product should do. When that is debatable, it is
+always D. Any of these is enough:
 
 - the current behaviour was built that way on purpose (a comment, a test or a deliberate choice in the code) and the
   issue asks to change it;
-- there is more than one reasonable way to solve it;
-- it trades off cost, performance, scope or security;
+- a new feature, or a change of behaviour, where the product direction is open: whether to build it at all, or which of
+  several different experiences to offer;
+- it trades off cost, performance, scope, security or confidentiality;
 - the feature already exists and the question is whether to change it or make it easier to find;
 - it is unclear whether it is a bug or how it should work;
 - the owner is unclear (confidence below 0.75), or the issue conflicts with these rules.
 
+**How** to fix or build something is not a maintainer decision: the technician who takes the issue decides it. A clear
+bug that can be fixed in several ways is accepted (A), not D. **Between A and D on whether or what, choose D.**
+
 Label `status: needs-maintainer` and keep `status: needs-triage`. The comment mentions the owner (and @jvargass for the
-Agent Farm) with the precise question and its options. **Between A and D, choose D.**
+Agent Farm) with the precise question and its options.
 
 ## The comment
 
