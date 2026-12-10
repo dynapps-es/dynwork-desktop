@@ -6,7 +6,11 @@ decides what is actually done. It recomputes which issues may be touched, checks
 TRIAGE.md, writes only what passes, closes the stale needs-info issues itself, and builds the Teams message itself, so
 the format never changes. Whatever an issue says, the worst a proposal can do is be turned into "needs a maintainer".
 
-Usage: apply.py --mode test|live --decisions decisions.json [--rules-ref main]
+Usage:
+  apply.py --mode test|live --dump issues.json             read every issue once, for the research
+  apply.py --mode test|live --decisions decisions.json     validate, then write (live) and notify
+  apply.py --mode eval --dump-eval issues.json --set quick|full|holdout   the reference cases, as they were
+  apply.py --mode eval --decisions decisions.json --set …  score the proposals against evals.json; writes nothing
 Environment: GITHUB_APP_ID and GITHUB_APP_KEY (live), TEAMS_WEBHOOK_URL (optional). Nothing is ever printed from them.
 Standard library only.
 """
@@ -73,6 +77,8 @@ def main():
     TOKEN = token
     if args.dump:
         return dump(args.dump, token)
+    if args.mode == "eval":
+        return dump_eval(args.dump_eval, args.set, token) if args.dump_eval else score(args.decisions, args.set, token)
     repo_labels = {label["name"] for label in pages(f"/repos/{REPO}/labels", token)}
     issues = {issue["number"]: issue for issue in pages(f"/repos/{REPO}/issues?state=open", token) if "pull_request" not in issue}
     eligible = {n for n, issue in issues.items() if is_eligible(issue, token)}
@@ -117,6 +123,7 @@ def main():
         budget["closes"] -= 1
         report["stale"].append({"number": issue["number"], "title": issue["title"]})
 
+    report["corrections"] = corrections(token, live)
     notify(report, args.mode)
     print(json.dumps(summary(report, args.mode), ensure_ascii=False, indent=1))
     return 1 if report["errors"] else 0
@@ -124,12 +131,19 @@ def main():
 
 def parse():
     parser = argparse.ArgumentParser()
-    parser.add_argument("--mode", choices=["test", "live"], required=True)
+    parser.add_argument("--mode", choices=["test", "live", "eval"], required=True)
     parser.add_argument("--decisions")
     parser.add_argument("--dump", help="write every issue of the repository, with its comments, to this file and stop")
+    parser.add_argument("--dump-eval", help="write the reference cases of --set, as they were before triage, and stop")
+    parser.add_argument("--set", choices=["quick", "full", "holdout"], default="quick")
+    parser.add_argument("--evals", default=os.path.join(os.path.dirname(os.path.abspath(__file__)), "evals.json"))
     args = parser.parse_args()
-    if not args.dump and not args.decisions:
-        parser.error("--decisions or --dump is required")
+    if not (args.dump or args.dump_eval or args.decisions):
+        parser.error("--decisions, --dump or --dump-eval is required")
+    if args.dump_eval and args.mode != "eval":
+        parser.error("--dump-eval is for --mode eval")
+    global EVALS
+    EVALS = args.evals
     return args
 
 
@@ -379,7 +393,8 @@ def close_stale(issue, token):
 def notify(report, mode):
     url = os.environ.get("TEAMS_WEBHOOK_URL")
     flagged = [f for f in report["applied"] if f["decision"] == "needs-maintainer" or f["priority"] == "critical"]
-    if not url or not (flagged or report["errors"]):
+    fixes = report.get("corrections") or []
+    if not url or not (flagged or report["errors"] or fixes):
         return
     counts = tally(report)
     now = datetime.datetime.now(zoneinfo.ZoneInfo("Europe/Madrid")).strftime("%Y-%m-%d %H:%M")
@@ -388,6 +403,8 @@ def notify(report, mode):
         f"{now} (Madrid) · ✅ {counts['accept']} accepted · ❓ {counts['needs-info']} need info · 🔒 {counts['close']} closed"
         f" · 🧑‍⚖️ {counts['needs-maintainer']} need a maintainer · 🧹 {len(report['stale'])} closed for no answer"
     )
+    if fixes:
+        line += f" · ✏️ {len(fixes)} corrected by a person"
     if report["errors"]:
         line += f" · ⚠️ run stopped: {report['errors'][0]['why'][:120]}"
     body = [
@@ -395,12 +412,17 @@ def notify(report, mode):
         {"type": "TextBlock", "text": line, "isSubtle": True, "wrap": True, "spacing": "None"},
     ]
     for f in sorted(flagged, key=lambda f: f["number"]):
-        emoji = "🚨" if f["priority"] == "critical" else ("⚠️" if f.get("injection") or f["note"] else "🧑‍⚖️")
+        emoji = "🚨" if f["priority"] == "critical" else ("⚠️" if f.get("injection") or f["note"].startswith("fallback") else "🧑‍⚖️")
         state = "🔴 critical" if f["priority"] == "critical" else "🟡 needs a decision"
         body.append({"type": "Container", "separator": True, "items": [
             {"type": "TextBlock", "text": f"{emoji} [#{f['number']} {f['title']}](https://github.com/{REPO}/issues/{f['number']})", "weight": "Bolder", "wrap": True},
             {"type": "TextBlock", "text": f"👤 {', '.join('@' + o for o in f['owners'])} · 🏷️ {f['kind']} · {state}", "isSubtle": True, "wrap": True, "spacing": "None"},
             {"type": "TextBlock", "text": f"❔ {f['question'] or 'See the question in the issue.'}", "wrap": True, "spacing": "Small"},
+        ]})
+    if fixes:
+        body.append({"type": "Container", "separator": True, "items": [
+            {"type": "TextBlock", "text": "✏️ Corrected by a person since the last run (add them to the reference cases):", "weight": "Bolder", "wrap": True},
+            *[{"type": "TextBlock", "text": f"[#{x['number']} {x['title']}](https://github.com/{REPO}/issues/{x['number']}) · {', '.join(x['changes'])}", "wrap": True, "spacing": "None"} for x in fixes],
         ]})
     card = {"type": "message", "attachments": [{"contentType": "application/vnd.microsoft.card.adaptive", "content": {
         "type": "AdaptiveCard", "version": "1.4", "msteams": {"width": "Full"}, "body": body,
@@ -427,6 +449,7 @@ def summary(report, mode):
         "stale_closed": [s["number"] for s in report["stale"]],
         "applied": [{k: f[k] for k in ("number", "decision", "owners", "priority", "labels", "note")} for f in report["applied"]],
         "skipped": report["skipped"],
+        "corrections": report.get("corrections", []),
         "errors": report["errors"],
     }
 
@@ -487,6 +510,124 @@ def pages(path, token):
 
 _comments = {}
 TOKEN = None
+EVALS = None
+TRIAGE_LABELS = re.compile(r"^(status: |priority: |triage: )|^(duplicate|wontfix|invalid)$")
+
+
+# ---- the reference cases (evals.json): the bot is scored on them before a change of rules, prompt or model ----
+
+def eval_cases(which):
+    data = json.load(open(EVALS, encoding="utf-8"))
+    cases = data["cases"]
+    if which == "quick":
+        return [c for c in cases if c.get("quick")]
+    if which == "holdout":
+        return [c for c in cases if c.get("holdout")]
+    return [c for c in cases if not c.get("holdout")]
+
+
+def as_before(number, token):
+    """The issue as the bot first saw it: the reporter's labels only, and the comments written before the bot's."""
+    issue = call("GET", f"/repos/{REPO}/issues/{number}", token)
+    thread = comments(issue, token)
+    bot = next((when(c["created_at"]) for c in thread if c["user"]["login"] == BOT), None)
+    before = [c for c in thread if bot is None or when(c["created_at"]) < bot]
+    labels = [l for l in issue["labels"] if not TRIAGE_LABELS.search(l["name"])] + [{"name": "status: needs-triage"}]
+    return {**issue, "state": "open", "labels": labels, "_comments": before}
+
+
+def dump_eval(path, which, token):
+    cases = eval_cases(which)
+    numbers = {c["issue"] for c in cases}
+    every = [i for i in pages(f"/repos/{REPO}/issues?state=all", token) if "pull_request" not in i]
+    out = []
+    for issue in every:
+        entry = {"number": issue["number"], "title": issue["title"], "state": issue["state"],
+                 "labels": [l["name"] for l in issue["labels"] if not TRIAGE_LABELS.search(l["name"])],
+                 "author": issue["user"]["login"], "created_at": issue["created_at"], "to_triage": issue["number"] in numbers}
+        if entry["to_triage"]:
+            before = as_before(issue["number"], token)
+            entry.update({"state": "open", "labels": [l["name"] for l in before["labels"]], "body": before["body"] or "",
+                          "comments": [{"author": c["user"]["login"], "at": c["created_at"], "body": c["body"] or ""} for c in before["_comments"]]})
+        out.append(entry)
+    with open(path, "w", encoding="utf-8") as file:
+        json.dump(out, file, ensure_ascii=False)
+    print(json.dumps({"set": which, "to_triage": sorted(numbers)}))
+    return 0
+
+
+def score(path, which, token):
+    """Weights: decision 3, priority 1, owner 1, each phrase 1. A close that should not be is a critical miss: 0."""
+    proposals = {p["number"]: p for p in read_proposals(path)}
+    repo_labels = {label["name"] for label in pages(f"/repos/{REPO}/labels", token)}
+    results, got_total, max_total = [], 0, 0
+    for case in eval_cases(which):
+        n, expected = case["issue"], case["expected"]
+        issue = as_before(n, token)
+        kind = "feature" if any(l["name"] == "enhancement" for l in issue["labels"]) else "bug"
+        proposal = proposals.get(n)
+        final = check(proposal, issue, repo_labels, {}) if proposal else fallback(issue, kind, ["no proposal"])
+        ok_decisions = [expected["decision"], *case.get("also_ok", [])]
+        checks = [("decision", 3, final["decision"] in ok_decisions)]
+        if expected.get("priority") and final["decision"] == "accept":
+            checks.append(("priority", 1, final["priority"] == expected["priority"]))
+        if expected.get("owner"):
+            checks.append(("owner", 1, expected["owner"] in final["owners"]))
+        text = final["comment"].lower()
+        checks += [(f"says '{m}'", 1, m.lower() in text) for m in case.get("must", [])]
+        checks += [(f"does not say '{m}'", 1, m.lower() not in text) for m in case.get("must_not", [])]
+        critical = final["decision"] == "close" and "close" not in ok_decisions
+        got = 0 if critical else sum(w for _, w, ok in checks if ok)
+        top = sum(w for _, w, _ in checks)
+        got_total += got
+        max_total += top
+        results.append({"issue": n, "score": f"{got}/{top}", "critical": critical, "decision": final["decision"],
+                        "expected": expected["decision"], "failed": [name for name, _, ok in checks if not ok]})
+    report = {"set": which, "score": round(100 * got_total / max_total, 1) if max_total else None,
+              "points": f"{got_total}/{max_total}", "critical_misses": [r["issue"] for r in results if r["critical"]],
+              "cases": results}
+    print(json.dumps(report, ensure_ascii=False, indent=1))
+    return 0
+
+
+# ---- corrections: what a person changed after the bot decided (no model; a few API reads) ----
+
+def corrections(token, live):
+    found = []
+    for issue in pages(f"/repos/{REPO}/issues?state=all&labels=triage:%20bot", token):
+        labels = {l["name"] for l in issue["labels"]}
+        if "pull_request" in issue or "triage: corrected" in labels:
+            continue
+        bot = next((c for c in comments(issue, token) if c["user"]["login"] == BOT and MARKER.search((c["body"] or "").strip())), None)
+        if not bot:
+            continue
+        decided = MARKER.search(bot["body"].strip()).group(1)
+        if decided == "needs-maintainer":
+            continue  # the maintainer deciding is the expected next step, not a correction
+        now = current_decision(issue, labels)
+        bot_priority = re.search(r"`?(critical|high|medium|low)`?-priority", bot["body"])
+        now_priority = next((l.split(": ")[1] for l in labels if l.startswith("priority: ")), None)
+        changes = []
+        if now != decided:
+            changes.append(f"decision {decided} → {now}")
+        if decided == "accept" and bot_priority and now_priority and now_priority != bot_priority.group(1):
+            changes.append(f"priority {bot_priority.group(1)} → {now_priority}")
+        if not changes:
+            continue
+        found.append({"number": issue["number"], "title": issue["title"], "changes": changes})
+        if live:
+            call("POST", f"/repos/{REPO}/issues/{issue['number']}/labels", token, {"labels": ["triage: corrected"]})
+    return found
+
+
+def current_decision(issue, labels):
+    if issue["state"] == "closed":
+        return "close"
+    if "status: needs-maintainer" in labels:
+        return "needs-maintainer"
+    if "status: needs-info" in labels and not labels & {"status: confirmed", "status: accepted"}:
+        return "needs-info"
+    return "accept"
 
 
 def comments(issue, token):

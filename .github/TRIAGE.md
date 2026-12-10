@@ -1,6 +1,6 @@
 # Issue triage rules
 
-Triage-Rules-Version: 2
+Triage-Rules-Version: 3
 
 These are the rules the triage bot, **dynwork-triage[bot]**, applies to every issue of this repository. Maintainers
 change the triage by changing this file; the bot reads it from `main` at the start of every run. Labels, states and
@@ -192,6 +192,18 @@ Hi @<author>, we asked for more information on <date> and have not heard back, s
 The bot tells the maintainers only what needs a person: issues that need a maintainer, `priority: critical` bugs, and
 its own failures. One message per run, in the team's chat channel, and none when nothing needs a person. Accepted and
 closed issues are not notified.
+
+Each run also lists the issues **a person corrected** since the bot triaged them (another decision or priority), and
+labels them `triage: corrected` so they are reported once. Each correction becomes a case in
+[triage/evals.json](triage/evals.json).
+
+## Evaluation
+
+[triage/evals.json](triage/evals.json) holds reference cases: the decision the maintainers expect, why, and what the
+comment must and must not say. Before merging a change to these rules, to [triage/agent.md](triage/agent.md), to the
+script or to the model, run the evaluation task (`MODE: eval`): `quick` (5 cases) for small changes, `full` for large
+ones, and `holdout` (cases never used to tune the rules) before a model change. A change that lowers the score, or
+makes a critical miss (closing an issue that should stay open), is not merged.
 
 ## What the bot never does
 
