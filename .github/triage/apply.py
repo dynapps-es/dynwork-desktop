@@ -557,7 +557,8 @@ def dump_eval(path, which, token):
 
 
 def score(path, which, token):
-    """Weights: decision 3, priority 1, owner 1, each phrase 1. A close that should not be is a critical miss: 0."""
+    """Weights: decision 3 (an accepted alternative 2), priority 1, owner 1, each phrase 1. A close that should not be is a
+    critical miss: 0."""
     proposals = {p["number"]: p for p in read_proposals(path)}
     repo_labels = {label["name"] for label in pages(f"/repos/{REPO}/labels", token)}
     results, got_total, max_total = [], 0, 0
@@ -568,21 +569,24 @@ def score(path, which, token):
         proposal = proposals.get(n)
         final = check(proposal, issue, repo_labels, {}) if proposal else fallback(issue, kind, ["no proposal"])
         ok_decisions = [expected["decision"], *case.get("also_ok", [])]
-        checks = [("decision", 3, final["decision"] in ok_decisions)]
+        # (name, points possible, points got): the preferred decision earns more than an accepted alternative, so a
+        # bot that is too cautious (needs-maintainer where the team would decide) shows in the score.
+        decision_points = 3 if final["decision"] == expected["decision"] else 2 if final["decision"] in ok_decisions else 0
+        checks = [("decision" if decision_points == 0 else "preferred decision", 3, decision_points)]
         if expected.get("priority") and final["decision"] == "accept":
-            checks.append(("priority", 1, final["priority"] == expected["priority"]))
+            checks.append(("priority", 1, int(final["priority"] == expected["priority"])))
         if expected.get("owner"):
-            checks.append(("owner", 1, expected["owner"] in final["owners"]))
+            checks.append(("owner", 1, int(expected["owner"] in final["owners"])))
         text = final["comment"].lower()
-        checks += [(f"says '{m}'", 1, m.lower() in text) for m in case.get("must", [])]
-        checks += [(f"does not say '{m}'", 1, m.lower() not in text) for m in case.get("must_not", [])]
+        checks += [(f"says '{m}'", 1, int(m.lower() in text)) for m in case.get("must", [])]
+        checks += [(f"does not say '{m}'", 1, int(m.lower() not in text)) for m in case.get("must_not", [])]
         critical = final["decision"] == "close" and "close" not in ok_decisions
-        got = 0 if critical else sum(w for _, w, ok in checks if ok)
+        got = 0 if critical else sum(g for _, _, g in checks)
         top = sum(w for _, w, _ in checks)
         got_total += got
         max_total += top
         results.append({"issue": n, "score": f"{got}/{top}", "critical": critical, "decision": final["decision"],
-                        "expected": expected["decision"], "failed": [name for name, _, ok in checks if not ok]})
+                        "expected": expected["decision"], "failed": [name for name, w, g in checks if g < w]})
     report = {"set": which, "score": round(100 * got_total / max_total, 1) if max_total else None,
               "points": f"{got_total}/{max_total}", "critical_misses": [r["issue"] for r in results if r["critical"]],
               "cases": results}
