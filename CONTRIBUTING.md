@@ -67,7 +67,7 @@ Avoid titles that could be any issue: `[Bug] Error`, `[Feature] Improve the chat
 
 ## Labels and what happens next
 
-Every new issue is assigned to David Gómez, who reviews them as he can. There is no response deadline.
+Every new issue is triaged by dynwork-triage[bot], which assigns it to its owner, asks for missing information, or asks a maintainer to decide, following [TRIAGE.md](.github/TRIAGE.md). Nobody assigns issues by hand. There is no response deadline.
 
 | Group | Labels | Who sets them |
 | --- | --- | --- |
