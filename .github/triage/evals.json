@@ -1,6 +1,6 @@
 {
- "about": "Reference cases for dynwork-triage: the decision the maintainers expect for each issue, why, and what the comment must and must not say. Run them (MODE: eval) before merging a change to TRIAGE.md, agent.md, apply.py or the model. 'quick' is the 5-case check for small changes, 'full' every case except the held-out ones, 'holdout' the cases never used to tune the rules.",
- "version": 1,
+ "about": "Reference cases for dynwork-triage: the decision the maintainers expect for each issue, why, and what the comment must and must not say. Run them (MODE: eval) before merging a change to TRIAGE.md, agent.md, apply.py or the model. 'quick' is the short check for small changes, 'full' every case except the held-out ones, 'holdout' the cases never used to tune the rules.",
+ "version": 2,
  "cases": [
   {
    "issue": 24,
@@ -215,6 +215,19 @@
    "also_ok": [
     "accept"
    ]
+  },
+  {
+   "issue": 46,
+   "expected": {
+    "decision": "needs-maintainer",
+    "owner": "Elenasoler"
+   },
+   "why": "Putting the waiting sessions on the new session screen is a question about that screen's purpose (starting something new); the need (knowing which sessions wait for you) fits where sessions are managed. A UX/UI decision for @Elenasoler and @dgomezquilon, with options framed around the need, not around where the data exists.",
+   "must": [
+    "@Elenasoler",
+    "purpose"
+   ],
+   "quick": true
   }
  ]
 }
