@@ -1,0 +1,57 @@
+{
+ "about": "Triage cases with the decision the maintainers gave. Run any change to TRIAGE.md, the agent prompt or the model against them. 'must' and 'must_not' are about the published comment.",
+ "cases": [
+  {
+   "issue": 28,
+   "expected": {
+    "decision": "close",
+    "close_reason": "not_planned"
+   },
+   "why": "The base context weight comes from the skills and rules Governance assigns per person (70 skills); it is solved in Governance by limiting skills per person, not by redesigning the app. Connectors' tool definitions are not in the base context: Code Mode keeps them in a ~2k-token catalog and loads them on demand.",
+   "must_not": [
+    "the definitions of the tools from every connected server",
+    "redesign the base context"
+   ],
+   "must": [
+    "Governance"
+   ]
+  },
+  {
+   "issue": 38,
+   "expected": {
+    "decision": "accept",
+    "kind": "feature"
+   },
+   "why": "Accepted, low priority and deferred. The assistant already searches and reads past sessions over the full-text index, so a user can ask it to find earlier conversations about a topic today; the comment must give that workaround.",
+   "must": [
+    "ask the assistant"
+   ]
+  },
+  {
+   "issue": 39,
+   "expected": {
+    "decision": "needs-maintainer"
+   },
+   "why": "Every user message already has a 'Fork from here' item in its hover menu; the question is only whether to make it easier to find.",
+   "must_not": [
+    "no fork action",
+    "does not exist"
+   ],
+   "must": [
+    "Fork from here"
+   ]
+  },
+  {
+   "issue": 35,
+   "expected": {
+    "decision": "accept",
+    "priority": "medium",
+    "owner": "dgomezquilon"
+   },
+   "why": "Needs work in the app and in the Agent Farm: the farm returns only a reason code for a failed Cloud run.",
+   "must": [
+    "@jvargass"
+   ]
+  }
+ ]
+}

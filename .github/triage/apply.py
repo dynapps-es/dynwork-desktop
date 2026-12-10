@@ -36,6 +36,21 @@ DECISIONS = {"accept", "needs-info", "close", "needs-maintainer"}
 PRIORITIES = {"critical", "high", "medium", "low"}
 TRIAGED = {"status: confirmed", "status: accepted", "status: needs-maintainer", "status: in-progress", "status: awaiting-release"}
 STALE_DAYS = 14
+RANK = {"low": 0, "medium": 1, "high": 2, "critical": 3}
+# The bug form's Impact and How often give the priority floor (TRIAGE.md, "Priority"); the model may only raise it,
+# with a reason. critical is never reached from the form alone.
+FLOOR = {
+    ("Blocks my work, no workaround", "Every time"): "high",
+    ("Blocks my work, no workaround", "Sometimes"): "high",
+    ("Blocks my work, no workaround", "Only once"): "medium",
+    ("Annoying, there is a workaround", "Every time"): "medium",
+    ("Annoying, there is a workaround", "Sometimes"): "low",
+    ("Annoying, there is a workaround", "Only once"): "low",
+    ("Cosmetic", "Every time"): "low",
+    ("Cosmetic", "Sometimes"): "low",
+    ("Cosmetic", "Only once"): "low",
+}
+FARM = re.compile(r"agent farm|\bthe farm\b|\bfarm (?:agent|task|schedule|credential|api)", re.I)
 MAX_COMMENTS = 20
 MAX_CLOSES = 5
 MAX_COMMENT = 3000
@@ -209,20 +224,55 @@ def check(proposal, issue, repo_labels, issues):
     reasons += comment_problems(comment, author, decision)
     if reasons:
         return fallback(issue, kind, reasons)
+    notes = []
+    priority = proposal.get("priority") if decision == "accept" and kind == "bug" else None
+    if priority:
+        priority, note = settle_priority(issue, priority, proposal.get("priority_reason"))
+        if note:
+            notes.append(note)
+            comment = re.sub(r"as an? `?(critical|high|medium|low)`?-priority", f"as a `{priority}`-priority", comment)
+        proposal = {**proposal, "priority": priority}
+    farm = "farm" in (proposal.get("products") or []) or FARM.search(f"{issue['title']}\n{issue['body'] or ''}")
+    if farm and "jvargass" not in owners and "@jvargass" not in comment:
+        # Critical error: an issue that touches the Agent Farm always reaches its owner.
+        line = "@jvargass, this also needs work in the Agent Farm; please check the farm side."
+        comment = re.sub(r"\n?(\*\*What happens next:\*\*)", f"\n{line}\n\n\\1", comment, count=1)
+        notes.append("added the Agent Farm owner's mention")
     return {
         "number": issue["number"],
         "title": issue["title"],
         "kind": kind,
         "decision": decision,
         "owners": owners,
-        "priority": proposal.get("priority") if decision == "accept" and kind == "bug" else None,
+        "priority": priority,
         "close_reason": proposal.get("close_reason") if decision == "close" else None,
         "duplicate_of": proposal.get("duplicate_of") if decision == "close" else None,
         "labels": labels_for(decision, kind, proposal, repo_labels),
         "comment": comment.strip(),
         "question": (proposal.get("question") or proposal.get("question_es") or "").strip()[:300],
-        "note": "",
+        "note": "; ".join(notes),
     }
+
+
+def form_field(body, heading):
+    match = re.search(rf"^###\s+{re.escape(heading)}\s*\n+(.+?)\s*$", body or "", re.M)
+    return match.group(1).strip() if match else None
+
+
+def settle_priority(issue, proposed, reason):
+    """The form's floor wins over a lower proposal; a higher one needs a reason, and critical always does."""
+    floor = FLOOR.get((form_field(issue["body"], "Impact"), form_field(issue["body"], "How often")))
+    has_reason = isinstance(reason, str) and len(reason.strip()) >= 20
+    if proposed == "critical" and not has_reason:
+        target = floor or "high"
+        return target, f"critical needs a reason; set to {target}"
+    if not floor:
+        return proposed, ""
+    if RANK[proposed] < RANK[floor]:
+        return floor, f"raised to the form's floor ({floor})"
+    if RANK[proposed] > RANK[floor] and not has_reason:
+        return floor, f"lowered to the form's floor ({floor}): no reason to raise it"
+    return proposed, ""
 
 
 def comment_problems(comment, author, decision):
