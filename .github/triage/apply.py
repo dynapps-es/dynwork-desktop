@@ -530,7 +530,13 @@ TRIAGE_LABELS = re.compile(r"^(status: |priority: |triage: |needs: )|^(duplicate
 # ---- the reference cases (evals.json): the bot is scored on them before a change of rules, prompt or model ----
 
 def eval_cases(which):
-    data = json.load(open(EVALS, encoding="utf-8"))
+    if not os.path.exists(EVALS):
+        # The agent never downloads the expected answers; the script fetches them for itself.
+        url = f"https://raw.githubusercontent.com/{REPO}/main/.github/triage/evals.json"
+        with urllib.request.urlopen(url, timeout=60) as response:
+            data = json.loads(response.read().decode("utf-8"))
+    else:
+        data = json.load(open(EVALS, encoding="utf-8"))
     cases = data["cases"]
     if which == "quick":
         return [c for c in cases if c.get("quick")]
