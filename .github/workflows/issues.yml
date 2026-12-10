@@ -1,4 +1,5 @@
-# Labels, types and assigns new issues, so an issue opened with the GitHub CLI ends up like one opened from a form.
+# Labels and types new issues, so an issue opened with the GitHub CLI ends up like one opened from a form. It assigns
+# nobody: the triage bot (.github/TRIAGE.md) assigns each issue to its owner.
 # A reporter without write access cannot set labels or a type from the CLI: GitHub drops them silently.
 # It reads the title prefix ([Bug] or [Feature]) and the form's headings in the body (CONTRIBUTING.md). It never removes a
 # label a person set, and it runs no code from the issue.
@@ -65,8 +66,6 @@ jobs:
             if (missing.length > 0) await github.rest.issues.addLabels({ ...target, labels: missing })
             if (kind !== undefined && issue.type?.name !== kind)
               await github.request("PATCH /repos/{owner}/{repo}/issues/{issue_number}", { ...target, type: kind })
-            if (context.payload.action === "opened" && issue.assignees.length === 0)
-              await github.rest.issues.addAssignees({ ...target, assignees: ["dgomezquilon"] })
 
   answered:
     # The reporter answered a question: the issue goes back to triage.
