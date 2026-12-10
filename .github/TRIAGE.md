@@ -76,6 +76,20 @@ always D. Any of these is enough:
 **How** to fix or build something is not a maintainer decision: the technician who takes the issue decides it. A clear
 bug that can be fixed in several ways is accepted (A), not D. **Between A and D on whether or what, choose D.**
 
+Examples, to calibrate:
+
+| Accept (A): the "how" is the technician's | Needs a maintainer (D): the "whether" or "what" is open |
+| --- | --- |
+| An action the user expects is missing where they look for it, even if it exists elsewhere (a Reconnect button on a failed connector) | Changing an order or behaviour that was built that way on purpose and is covered by a test (project groups always A-Z) |
+| An error or state that does not clear when it should (an update error that stays after the network is back) | Changing how releases are built or published (shipping blockmaps for differential updates) |
+| A broken or unstyled screen, wrong spacing, a layout that does not match the rest | Hiding or removing features for some users, or a new kind of user profile |
+| Text left untranslated, or developer wording shown to business users where a plain word exists | A new feature where the product direction is open (a new status screen, sharing sessions with colleagues) |
+| An empty state with no explanation, a missing tooltip, unclear feedback | A trade-off of cost, performance or confidentiality (a smaller base context, what a shared report contains) |
+| Noise or unhandled errors in logs, a resource that fails to load | An existing feature that only needs to be easier to find, when the question is whether to change it |
+
+A clear bug that also hides a product question is accepted for the clear part; the product question goes in the comment
+as an open point for the technician to raise.
+
 Label `status: needs-maintainer` and keep `status: needs-triage`. The comment mentions the owner (and @jvargass for the
 Agent Farm) with the precise question and its options.
 
