@@ -220,7 +220,7 @@ def check(proposal, issue, repo_labels, issues):
         "duplicate_of": proposal.get("duplicate_of") if decision == "close" else None,
         "labels": labels_for(decision, kind, proposal, repo_labels),
         "comment": comment.strip(),
-        "question": (proposal.get("question_es") or "").strip()[:300],
+        "question": (proposal.get("question") or proposal.get("question_es") or "").strip()[:300],
         "note": "",
     }
 
@@ -273,7 +273,7 @@ def fallback(issue, kind, reasons):
         "duplicate_of": None,
         "labels": {"add": ["status: needs-maintainer", "triage: bot"], "remove": []},
         "comment": comment,
-        "question": "El bot no pudo decidir: " + "; ".join(reasons),
+        "question": "The bot could not decide: " + "; ".join(reasons),
         "note": "fallback: " + "; ".join(reasons),
         "injection": "instruct the bot" in " ".join(reasons),
     }
@@ -350,11 +350,11 @@ def notify(report, mode):
         body.append({"type": "Container", "separator": True, "items": [
             {"type": "TextBlock", "text": f"{emoji} [#{f['number']} {f['title']}](https://github.com/{REPO}/issues/{f['number']})", "weight": "Bolder", "wrap": True},
             {"type": "TextBlock", "text": f"👤 {', '.join('@' + o for o in f['owners'])} · 🏷️ {f['kind']} · {state}", "isSubtle": True, "wrap": True, "spacing": "None"},
-            {"type": "TextBlock", "text": f"❔ {f['question'] or 'Ver la pregunta en la issue.'}", "wrap": True, "spacing": "Small"},
+            {"type": "TextBlock", "text": f"❔ {f['question'] or 'See the question in the issue.'}", "wrap": True, "spacing": "Small"},
         ]})
     card = {"type": "message", "attachments": [{"contentType": "application/vnd.microsoft.card.adaptive", "content": {
         "type": "AdaptiveCard", "version": "1.4", "msteams": {"width": "Full"}, "body": body,
-        "actions": [{"type": "Action.OpenUrl", "title": "Abrir las issues que esperan decisión",
+        "actions": [{"type": "Action.OpenUrl", "title": "Open the issues waiting for a decision",
                      "url": f"https://github.com/{REPO}/issues?q=is%3Aopen+label%3A%22status%3A+needs-maintainer%22"}]}}]}
     request = urllib.request.Request(url, data=json.dumps(card).encode(), method="POST", headers={"Content-Type": "application/json"})
     try:
