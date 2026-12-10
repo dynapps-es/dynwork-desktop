@@ -50,7 +50,14 @@ NEXT = {
 def main():
     args = parse()
     live = args.mode == "live"
-    token = mint() if live else os.environ.get("GH_TOKEN") or None
+    # The App's token reads too (5,000 requests an hour instead of 60); in test mode nothing is written with it.
+    token = mint() if os.environ.get("GITHUB_APP_KEY") and os.environ.get("GITHUB_APP_ID") else None
+    if live and not token:
+        raise SystemExit("live mode needs GITHUB_APP_ID and GITHUB_APP_KEY")
+    global TOKEN
+    TOKEN = token
+    if args.dump:
+        return dump(args.dump, token)
     repo_labels = {label["name"] for label in pages(f"/repos/{REPO}/labels", token)}
     issues = {issue["number"]: issue for issue in pages(f"/repos/{REPO}/issues?state=open", token) if "pull_request" not in issue}
     eligible = {n for n, issue in issues.items() if is_eligible(issue, token)}
@@ -103,8 +110,37 @@ def main():
 def parse():
     parser = argparse.ArgumentParser()
     parser.add_argument("--mode", choices=["test", "live"], required=True)
-    parser.add_argument("--decisions", required=True)
-    return parser.parse_args()
+    parser.add_argument("--decisions")
+    parser.add_argument("--dump", help="write every issue of the repository, with its comments, to this file and stop")
+    args = parser.parse_args()
+    if not args.dump and not args.decisions:
+        parser.error("--decisions or --dump is required")
+    return args
+
+
+def dump(path, token):
+    """Every issue, open and closed, with its comments, read once, so the research never calls GitHub."""
+    every = [issue for issue in pages(f"/repos/{REPO}/issues?state=all", token) if "pull_request" not in issue]
+    out = []
+    for issue in every:
+        labels = [label["name"] for label in issue["labels"]]
+        entry = {
+            "number": issue["number"],
+            "title": issue["title"],
+            "state": issue["state"],
+            "labels": labels,
+            "author": issue["user"]["login"],
+            "created_at": issue["created_at"],
+            "to_triage": issue["state"] == "open" and is_eligible(issue, token),
+        }
+        if entry["to_triage"]:
+            entry["body"] = issue["body"] or ""
+            entry["comments"] = [{"author": c["user"]["login"], "at": c["created_at"], "body": c["body"] or ""} for c in comments(issue, token)]
+        out.append(entry)
+    with open(path, "w", encoding="utf-8") as file:
+        json.dump(out, file, ensure_ascii=False)
+    print(json.dumps({"issues": len(out), "to_triage": [e["number"] for e in out if e["to_triage"]]}))
+    return 0
 
 
 def read_proposals(path):
@@ -400,6 +436,7 @@ def pages(path, token):
 
 
 _comments = {}
+TOKEN = None
 
 
 def comments(issue, token):
@@ -413,7 +450,7 @@ def exists(number):
     if not isinstance(number, int):
         return False
     try:
-        call("GET", f"/repos/{REPO}/issues/{number}", os.environ.get("GH_TOKEN"))
+        call("GET", f"/repos/{REPO}/issues/{number}", TOKEN)
         return True
     except RuntimeError:
         return False
