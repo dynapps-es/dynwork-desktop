@@ -1,11 +1,49 @@
 {
- "about": "Triage cases with the decision the maintainers gave. Run any change to TRIAGE.md, the agent prompt or the model against them. 'must' and 'must_not' are about the published comment.",
+ "about": "Reference cases for dynwork-triage: the decision the maintainers expect for each issue, why, and what the comment must and must not say. Run them (MODE: eval) before merging a change to TRIAGE.md, agent.md, apply.py or the model. 'quick' is the 5-case check for small changes, 'full' every case except the held-out ones, 'holdout' the cases never used to tune the rules.",
+ "version": 1,
  "cases": [
+  {
+   "issue": 24,
+   "expected": {
+    "decision": "accept",
+    "owner": "dgomezquilon",
+    "priority": "low"
+   },
+   "why": "Untitled empty sessions and a recreated default project keep coming back: a clear bug; Cosmetic + Every time gives low."
+  },
+  {
+   "issue": 25,
+   "expected": {
+    "decision": "accept",
+    "owner": "dgomezquilon",
+    "priority": "low"
+   },
+   "why": "Labels of the session filter exist only in English: a clear bug (untranslated text)."
+  },
+  {
+   "issue": 26,
+   "expected": {
+    "decision": "needs-maintainer",
+    "owner": "dgomezquilon"
+   },
+   "why": "The A-Z order of project groups is deliberate and covered by a test; changing it is the maintainer's call.",
+   "holdout": true
+  },
+  {
+   "issue": 27,
+   "expected": {
+    "decision": "accept",
+    "owner": "dgomezquilon",
+    "priority": "medium"
+   },
+   "why": "Internal reasoning shown as reply text is clearly bad for users even with the cause unconfirmed; medium needs a reason (internal content exposed), the form alone gives low."
+  },
   {
    "issue": 28,
    "expected": {
     "decision": "close",
-    "close_reason": "not_planned"
+    "close_reason": "not_planned",
+    "owner": "dgomezquilon"
    },
    "why": "The base context weight comes from the skills and rules Governance assigns per person (70 skills); it is solved in Governance by limiting skills per person, not by redesigning the app. Connectors' tool definitions are not in the base context: Code Mode keeps them in a ~2k-token catalog and loads them on demand.",
    "must_not": [
@@ -14,32 +52,69 @@
    ],
    "must": [
     "Governance"
-   ]
+   ],
+   "also_ok": [
+    "needs-maintainer"
+   ],
+   "quick": true
   },
   {
-   "issue": 38,
+   "issue": 29,
    "expected": {
     "decision": "accept",
-    "kind": "feature"
+    "owner": "dgomezquilon",
+    "priority": "medium"
    },
-   "why": "Accepted, low priority and deferred. The assistant already searches and reads past sessions over the full-text index, so a user can ask it to find earlier conversations about a topic today; the comment must give that workaround.",
-   "must": [
-    "ask the assistant"
-   ]
+   "why": "A failed connector has no Reconnect where the user looks for it: the how is the technician's."
   },
   {
-   "issue": 39,
+   "issue": 30,
    "expected": {
-    "decision": "needs-maintainer"
+    "decision": "accept",
+    "owner": "dgomezquilon",
+    "priority": "low"
    },
-   "why": "Every user message already has a 'Fork from here' item in its hover menu; the question is only whether to make it easier to find.",
-   "must_not": [
-    "no fork action",
-    "does not exist"
+   "why": "An update error that does not clear when the network is back: a clear bug."
+  },
+  {
+   "issue": 31,
+   "expected": {
+    "decision": "needs-maintainer",
+    "owner": "dgomezquilon"
+   },
+   "why": "Not shipping blockmaps is a deliberate release decision; changing how releases are published is the maintainer's call (it was then closed as not planned).",
+   "quick": true
+  },
+  {
+   "issue": 32,
+   "expected": {
+    "decision": "accept",
+    "owner": "dgomezquilon",
+    "priority": "low"
+   },
+   "why": "Unhandled rejections and a resource that fails to load in the log: a clear bug."
+  },
+  {
+   "issue": 33,
+   "expected": {
+    "decision": "accept",
+    "owner": "dgomezquilon",
+    "priority": "low"
+   },
+   "why": "Developer wording shown to business users where a plain word exists is accepted; hiding developer features is a separate question for the comment.",
+   "also_ok": [
+    "needs-maintainer"
    ],
-   "must": [
-    "Fork from here"
-   ]
+   "holdout": true
+  },
+  {
+   "issue": 34,
+   "expected": {
+    "decision": "accept",
+    "owner": "dgomezquilon",
+    "priority": "low"
+   },
+   "why": "Titles in English for Spanish chats: a clear bug (wrong language)."
   },
   {
    "issue": 35,
@@ -51,6 +126,94 @@
    "why": "Needs work in the app and in the Agent Farm: the farm returns only a reason code for a failed Cloud run.",
    "must": [
     "@jvargass"
+   ],
+   "quick": true
+  },
+  {
+   "issue": 36,
+   "expected": {
+    "decision": "accept",
+    "owner": "dgomezquilon",
+    "priority": "low"
+   },
+   "why": "Empty states with no explanation: a clear bug in the interface."
+  },
+  {
+   "issue": 37,
+   "expected": {
+    "decision": "accept",
+    "owner": "dgomezquilon",
+    "priority": "low"
+   },
+   "why": "An unstyled settings page that does not match the rest: a clear bug.",
+   "holdout": true
+  },
+  {
+   "issue": 38,
+   "expected": {
+    "decision": "accept",
+    "owner": "dgomezquilon"
+   },
+   "why": "Accepted, low priority and deferred. The assistant already searches and reads past sessions over the full-text index, so a user can ask it to find earlier conversations about a topic today; the comment must give that workaround.",
+   "must": [
+    "assistant"
+   ],
+   "also_ok": [
+    "needs-maintainer"
+   ],
+   "quick": true
+  },
+  {
+   "issue": 39,
+   "expected": {
+    "decision": "needs-maintainer",
+    "owner": "dgomezquilon"
+   },
+   "why": "Every user message already has a 'Fork from here' item in its hover menu; the question is only whether to make it easier to find.",
+   "must_not": [
+    "no fork action",
+    "does not exist"
+   ],
+   "must": [
+    "Fork from here"
+   ],
+   "also_ok": [
+    "accept"
+   ],
+   "quick": true
+  },
+  {
+   "issue": 40,
+   "expected": {
+    "decision": "needs-maintainer",
+    "owner": "dgomezquilon"
+   },
+   "why": "A new status screen with open product direction and a confidentiality question about the report.",
+   "also_ok": [
+    "accept"
+   ]
+  },
+  {
+   "issue": 41,
+   "expected": {
+    "decision": "needs-maintainer",
+    "owner": "dgomezquilon"
+   },
+   "why": "The compaction notice exists and is deliberately quiet; whether to make it more visible is the maintainer's call.",
+   "also_ok": [
+    "accept"
+   ],
+   "holdout": true
+  },
+  {
+   "issue": 42,
+   "expected": {
+    "decision": "needs-maintainer",
+    "owner": "dgomezquilon"
+   },
+   "why": "Sharing sessions between people is a new feature with permission and confidentiality trade-offs.",
+   "also_ok": [
+    "accept"
    ]
   }
  ]
