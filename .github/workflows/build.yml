@@ -356,8 +356,11 @@ jobs:
           unset MAC_SELF_SIGNED_P12 MAC_SELF_SIGNED_PASSWORD
           DYNWORK_MAC_KEYCHAIN="$keychain" bun "$PACK"
 
-      # electron-builder imports CSC_LINK into a keychain and notarizes whenever APPLE_API_* are set, so these secrets
-      # exist only in this step. APPLE_API_KEY is the path of the .p8, written from its base64 secret.
+      # The Developer ID .p12 and the notarization key exist only in this step. electron-builder's own import of CSC_LINK
+      # fails on these runners (security set-key-partition-list refuses its keychain's password), so the .p12 is imported
+      # into a keychain made for this run, as the self-signed one is, and named in CSC_KEYCHAIN. A commit from before that
+      # (its signing.ts has no CSC_KEYCHAIN) gets CSC_LINK as before. electron-builder notarizes whenever APPLE_API_* are
+      # set; APPLE_API_KEY is the path of the .p8, written from its base64 secret.
       - name: Package, signed and notarized
         if: runner.os == 'macOS' && vars.MAC_SIGNING == 'true'
         env:
@@ -372,7 +375,26 @@ jobs:
           trap 'rm -f "$key"' EXIT
           (umask 077 && printf '%s' "$APPLE_API_KEY_P8" | base64 --decode > "$key")
           unset APPLE_API_KEY_P8
-          APPLE_API_KEY="$key" bun "$PACK"
+          if grep -q CSC_KEYCHAIN dynwork/packages/build/src/signing.ts; then
+            keychain="$RUNNER_TEMP/dynwork-developer-id.keychain-db"
+            p12="$RUNNER_TEMP/dynwork-developer-id.p12"
+            password=$(openssl rand -hex 24)
+            trap 'security delete-keychain "$keychain" 2> /dev/null || true; rm -f "$p12" "$key"' EXIT
+            security create-keychain -p "$password" "$keychain"
+            security set-keychain-settings "$keychain"
+            security unlock-keychain -p "$password" "$keychain"
+            (umask 077 && printf '%s' "$CSC_LINK" | base64 --decode > "$p12")
+            security import "$p12" -k "$keychain" -P "$CSC_KEY_PASSWORD" -T /usr/bin/codesign -T /usr/bin/productsign > /dev/null
+            rm -f "$p12"
+            security set-key-partition-list -S apple-tool:,apple:,codesign: -s -k "$password" "$keychain" > /dev/null
+            security list-keychains -d user -s "$keychain" $(security list-keychains -d user | tr -d '"')
+            security find-identity -v -p codesigning "$keychain" | grep 'Developer ID Application: .*(9U2YABY5RU)' ||
+              { echo "::error::the keychain holds no Developer ID Application identity of team 9U2YABY5RU"; exit 1; }
+            unset CSC_LINK CSC_KEY_PASSWORD
+            CSC_KEYCHAIN="$keychain" APPLE_API_KEY="$key" bun "$PACK"
+          else
+            APPLE_API_KEY="$key" bun "$PACK"
+          fi
 
       - name: Package, signed
         if: runner.os == 'Windows' && vars.WINDOWS_SIGNING == 'true'
