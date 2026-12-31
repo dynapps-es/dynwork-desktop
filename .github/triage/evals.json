@@ -220,11 +220,10 @@
    "issue": 46,
    "expected": {
     "decision": "needs-maintainer",
-    "owner": "Elenasoler"
+    "owner": "dgomezquilon"
    },
-   "why": "Putting the waiting sessions on the new session screen is a question about that screen's purpose (starting something new); the need (knowing which sessions wait for you) fits where sessions are managed. A UX/UI decision for @Elenasoler and @dgomezquilon, with options framed around the need, not around where the data exists.",
+   "why": "Putting the waiting sessions on the new session screen is a question about that screen's purpose (starting something new); the need (knowing which sessions wait for you) fits where sessions are managed. A UX/UI decision for @dgomezquilon, with options framed around the need, not around where the data exists.",
    "must": [
-    "@Elenasoler",
     "purpose"
    ],
    "quick": true

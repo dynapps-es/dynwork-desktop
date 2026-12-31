@@ -34,8 +34,7 @@ REPO = "dynapps-es/dynwork-desktop"
 API = "https://api.github.com"
 INSTALLATION = 191175756
 BOT = "dynwork-triage[bot]"
-UX_OWNER = "Elenasoler"
-OWNERS = {"dgomezquilon", "jvargass", UX_OWNER}
+OWNERS = {"dgomezquilon", "jvargass"}
 MARKER = re.compile(r"<!-- dynwork-triage:v1:(accept|needs-info|close|needs-maintainer) -->\s*$")
 DECISIONS = {"accept", "needs-info", "close", "needs-maintainer"}
 PRIORITIES = {"critical", "high", "medium", "low"}
@@ -226,8 +225,6 @@ def check(proposal, issue, repo_labels, issues):
     owners = [o for o in (owner if isinstance(owner, list) else [owner]) if o]
     if any(o not in OWNERS for o in owners):
         reasons.append("owner outside the allowed list")
-    if UX_OWNER in owners and not (decision == "needs-maintainer" and proposal.get("ux_decision") is True):
-        reasons.append("the UX/UI owner only reviews UX/UI decisions")
     confidence = proposal.get("confidence") if isinstance(proposal.get("confidence"), (int, float)) else 0
     if decision == "close" and (confidence < 0.9 or proposal.get("close_reason") not in ("duplicate", "not_planned")):
         reasons.append("closing needs confidence 0.9 and a known reason")
@@ -255,14 +252,10 @@ def check(proposal, issue, repo_labels, issues):
         line = "@jvargass, this also needs work in the Agent Farm; please check the farm side."
         comment = re.sub(r"\n?(\*\*What happens next:\*\*)", f"\n{line}\n\n\\1", comment, count=1)
         notes.append("added the Agent Farm owner's mention")
-    # A UX/UI decision (what a screen is for, what it shows and where): the product owner and the UX/UI owner review it.
+    # A UX/UI decision (what a screen is for, what it shows and where) is the product owner's, with its own label.
     ux = decision == "needs-maintainer" and proposal.get("ux_decision") is True
     if ux:
-        owners = list(dict.fromkeys([*owners, "dgomezquilon", UX_OWNER]))
-        if f"@{UX_OWNER}" not in comment:
-            line = f"@{UX_OWNER}, this needs a UX/UI decision; please review it with @dgomezquilon."
-            comment = re.sub(r"\n?(\*\*What happens next:\*\*)", f"\n{line}\n\n\\1", comment, count=1)
-            notes.append("added the UX/UI owner's mention")
+        owners = list(dict.fromkeys([*owners, "dgomezquilon"]))
     return {
         "number": issue["number"],
         "title": issue["title"],
