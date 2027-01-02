@@ -7,6 +7,10 @@ name: build
 # Only dispatched, at this branch: the GitLab pipeline starts a `beta` for a tag `beta-X.Y.Z-beta.N` once its checks pass.
 # A person can start a `test` by hand, which packs the same installers from any commit and publishes nothing.
 #
+# Every pack is then tried on a machine of its system (`prove`): over today's released Dynwork, opened, signed in to a fake
+# instance, and uninstalled. A beta is published only when every one passed. A test can also pack two versions of a trial and
+# have one update itself to the other on Windows and Linux (`update`); macOS has its own, run on a person's Mac.
+#
 # The workspace of every job is the fetched code, not this repository: `git init`, fetch `sha` from GitLab with the
 # deploy token of the `release` environment, check `HEAD == sha`. `./.github/actions/setup-bun` and `dynwork/script/*`
 # are the code's own. The token never goes in a URL or in `.git/config`: it is sent as a masked Basic header on the
@@ -41,6 +45,14 @@ on:
         description: The app's version, X.Y.Z-beta.N
         type: string
         required: true
+      over:
+        description: The release here that the packs are installed over (empty is the latest)
+        type: string
+        default: ""
+      update:
+        description: In a test, also try that an install updates itself (Windows and Linux)
+        type: boolean
+        default: false
 
 # Betas run one after the other, so the older never publishes last, and are never cancelled. A newer test of a ref replaces
 # that ref's.
@@ -69,6 +81,7 @@ jobs:
     timeout-minutes: 15
     outputs:
       include: ${{ steps.inputs.outputs.include }}
+      updates: ${{ steps.inputs.outputs.updates }}
     steps:
       - name: Check the inputs and pick the runners
         id: inputs
@@ -112,6 +125,7 @@ jobs:
             fail "targets must be a non-empty list of mac-arm64, mac-x64, windows-x64, linux-x64 or linux-arm64, not $TARGETS"
           fi
           echo "include=$include" >> "$GITHUB_OUTPUT"
+          echo "updates=$(jq -c '[.[] | select(.target | startswith("mac") | not)]' <<<"$include")" >> "$GITHUB_OUTPUT"
 
       # Defined once here and repeated by alias in the other jobs that need the code.
       - &fetch
@@ -206,17 +220,20 @@ jobs:
         uses: ./.github/actions/setup-bun
 
       # The rpm is made with rpmbuild, which the Ubuntu images lack.
-      - name: Set up rpm
+      - &rpm
+        name: Set up rpm
         if: runner.os == 'Linux'
         run: sudo apt-get update && sudo apt-get install -y --no-install-recommends rpm
 
       # What OpenCode's own desktop build installs on each system (`.github/workflows/_build-desktop.yml` of the code). The
       # toolchain is the one `packages/desktop/rust-toolchain.toml` pins.
-      - name: Set up Rust
+      - &rust
+        name: Set up Rust
         working-directory: packages/desktop
         run: rustup toolchain install
 
-      - name: Set up the build tools of Linux
+      - &linux-tools
+        name: Set up the build tools of Linux
         if: runner.os == 'Linux'
         run: |
           sudo apt-get install -y --no-install-recommends clang cmake pkg-config nasm binutils zstd jq \
@@ -232,7 +249,8 @@ jobs:
 
       # Sources only: a compiled target of this app is several gigabytes, more than the cache of a repository holds for
       # five systems.
-      - name: Cache the Rust sources
+      - &cargo
+        name: Cache the Rust sources
         uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
         with:
           path: |
@@ -306,10 +324,158 @@ jobs:
           if-no-files-found: error
           retention-days: 3
 
+  # No secret but the one that fetches the code. What it leaves is public: pictures and output of a throwaway machine with a
+  # fake instance.
+  prove:
+    name: prove ${{ matrix.target }}
+    needs: [prepare, package]
+    # A target that did not build fails here for want of its pack; the others are tried all the same.
+    if: ${{ !cancelled() && needs.prepare.result == 'success' }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include: ${{ fromJSON(needs.prepare.outputs.include) }}
+    runs-on: ${{ matrix.host }}
+    environment: release
+    timeout-minutes: 60
+    env:
+      DYNWORK_VERSION: ${{ inputs.version }}
+      DYNWORK_REHEARSAL_MACHINE: "1"
+    steps:
+      - *fetch
+
+      - name: Set up Bun
+        uses: ./.github/actions/setup-bun
+
+      - name: Download the pack
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          name: dynwork-${{ inputs.kind }}-${{ matrix.target }}
+          path: .dynwork/new
+
+      - name: Download today's Dynwork
+        env:
+          GH_TOKEN: ${{ github.token }}
+          OVER: ${{ inputs.over }}
+          TARGET: ${{ matrix.target }}
+        run: |
+          case "$TARGET" in
+            mac-*) files=("dynwork-desktop-$TARGET.zip") ;;
+            windows-x64) files=(dynwork-desktop-win-x64.exe) ;;
+            linux-x64) files=(dynwork-desktop-linux-amd64.deb dynwork-desktop-linux-x86_64.rpm dynwork-desktop-linux-x86_64.AppImage) ;;
+            linux-arm64) files=(dynwork-desktop-linux-arm64.deb dynwork-desktop-linux-aarch64.rpm dynwork-desktop-linux-arm64.AppImage) ;;
+          esac
+          args=()
+          for file in "${files[@]}"; do args+=(--pattern "$file"); done
+          if [ -z "$OVER" ]; then OVER=$(gh api "repos/$GITHUB_REPOSITORY/releases/latest" --jq .tag_name); fi
+          echo "Over $OVER"
+          gh release download "$OVER" -R "$GITHUB_REPOSITORY" --dir .dynwork/old "${args[@]}"
+          if [ "$RUNNER_OS" = Linux ]; then
+            gh release download -R anomalyco/opencode --dir .dynwork/opencode --pattern "opencode-desktop-linux-$(dpkg --print-architecture).deb"
+          fi
+          ls -l .dynwork/old .dynwork/new
+
+      - &desktop
+        name: Set up a desktop on Linux
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends xvfb openbox wmctrl imagemagick dbus-x11 gnome-keyring \
+            libsecret-tools libfuse2t64 xdg-utils desktop-file-utils polkitd pkexec
+
+      - name: Try it on macOS and Windows
+        if: runner.os != 'Linux'
+        run: |
+          kind=exe
+          if [ "$RUNNER_OS" = macOS ]; then kind=mac; fi
+          bun dynwork/script/rune-proof.ts --old .dynwork/old --new .dynwork/new --kind "$kind"
+
+      - name: Try the deb
+        if: runner.os == 'Linux'
+        run: |
+          bash dynwork/script/rune-move-linux.sh bun dynwork/script/rune-proof.ts --old .dynwork/old --new .dynwork/new \
+            --kind deb --beside .dynwork/opencode/*.deb
+
+      - name: Try the AppImage
+        if: ${{ !cancelled() && runner.os == 'Linux' }}
+        run: |
+          bash dynwork/script/rune-move-linux.sh bun dynwork/script/rune-proof.ts --old .dynwork/old --new .dynwork/new \
+            --kind appimage
+
+      - name: Try the rpm
+        if: ${{ !cancelled() && runner.os == 'Linux' }}
+        run: bun dynwork/script/rune-proof.ts --old .dynwork/old --new .dynwork/new --kind rpm
+
+      - name: Keep what it saw
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: proof-${{ matrix.target }}
+          path: dist/proof
+          if-no-files-found: ignore
+          retention-days: 3
+
+  update:
+    name: update ${{ matrix.target }}
+    needs: prepare
+    if: inputs.kind == 'test' && inputs.update && needs.prepare.outputs.updates != '[]'
+    strategy:
+      fail-fast: false
+      matrix:
+        include: ${{ fromJSON(needs.prepare.outputs.updates) }}
+    runs-on: ${{ matrix.host }}
+    environment: release
+    timeout-minutes: 240
+    env:
+      NODE_OPTIONS: --max-old-space-size=4096
+      DYNWORK_REHEARSAL_MACHINE: "1"
+    steps:
+      - *fetch
+
+      - name: Set up Bun
+        uses: ./.github/actions/setup-bun
+
+      - *rpm
+
+      - *rust
+
+      - *linux-tools
+
+      - *cargo
+
+      - *desktop
+
+      - name: Try the update of a Windows install
+        if: runner.os == 'Windows'
+        run: bun dynwork/script/rune-update.ts --root .dynwork/update --kind exe
+
+      # The deb asks for an administrator's password through the system, which nobody types here.
+      - name: Try the update of an AppImage and of a deb
+        if: runner.os == 'Linux'
+        run: |
+          echo 'polkit.addRule(function () { return polkit.Result.YES })' | sudo tee /etc/polkit-1/rules.d/00-test.rules > /dev/null
+          sudo systemctl restart polkit
+          for kind in appimage deb; do
+            bash dynwork/script/rune-move-linux.sh bun dynwork/script/rune-update.ts --root ".dynwork/update-$kind" \
+              --packs .dynwork/update-packs --kind "$kind"
+          done
+
+      - name: Keep what it saw
+        if: failure()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: update-${{ matrix.target }}
+          path: |
+            .dynwork/update*/app.log
+            .dynwork/update*/failed.png
+          include-hidden-files: true
+          if-no-files-found: ignore
+          retention-days: 3
+
   publish:
     name: publish
-    # Only when every target built: a release missing a platform that was asked for is not published.
-    needs: [prepare, package]
+    # Only when every target built and was tried: a release missing a platform that was asked for is not published.
+    needs: [prepare, package, prove]
     if: inputs.kind == 'beta'
     runs-on: ubuntu-24.04
     environment: release
@@ -333,20 +499,17 @@ jobs:
           name: notes
           path: .
 
-      # Each architecture of macOS and of Linux writes a feed of its own: one file lists both, whose files the updater tells
-      # apart by name.
+      # Each architecture of macOS writes a feed of its own under the same name: one file lists both, whose files the updater
+      # tells apart by name. Linux's have names of their own.
       - name: Gather the files
         run: |
           shopt -s nullglob
           mkdir dist
           mac=()
-          linux=()
           for file in artifacts/*/*; do
             name=$(basename "$file")
             if [ "$name" = latest-mac.yml ]; then
               mac+=("$file")
-            elif [ "$name" = latest-linux.yml ]; then
-              linux+=("$file")
             elif [ -e "dist/$name" ]; then
               echo "::error::two targets produced $name"
               exit 1
@@ -358,13 +521,9 @@ jobs:
             # shellcheck disable=SC2016 # $item is yq's, not the shell's
             yq eval-all '. as $item ireduce ({}; . *+ $item)' "${mac[@]}" > dist/latest-mac.yml
           fi
-          if [ "${#linux[@]}" -gt 0 ]; then
-            # shellcheck disable=SC2016 # $item is yq's, not the shell's
-            yq eval-all '. as $item ireduce ({}; . *+ $item)' "${linux[@]}" > dist/latest-linux.yml
-          fi
           ls -l dist
 
-      # The installers first and the latest*.yml feeds last: an updater reads dynwork-beta as soon as it changes, and must
+      # The installers first and the latest* feeds last: an updater reads dynwork-beta as soon as it changes, and must
       # not find a feed whose installer is not there yet. The beta's own prerelease is created as a draft, filled and then
       # published, so it shows complete. Everything here can be run again ("Re-run failed jobs") after stopping half way:
       # a release of this version is taken up again only if it is of this commit.
@@ -376,7 +535,7 @@ jobs:
           feeds=()
           for file in dist/*; do
             case "$(basename "$file")" in
-              latest*.yml) feeds+=("$file") ;;
+              latest*) feeds+=("$file") ;;
               *) installers+=("$file") ;;
             esac
           done
