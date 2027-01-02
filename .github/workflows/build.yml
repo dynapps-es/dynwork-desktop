@@ -11,6 +11,8 @@ name: build
 # instance, and uninstalled. A beta is published only when every one passed. A test can also pack two versions of a trial and
 # have one update itself to the other on Windows and Linux (`update`); macOS has its own, run on a person's Mac.
 #
+# A test with `move` packs nothing: it rehearses, over the released Dynwork, how the first start brings a person's data.
+#
 # The workspace of every job is the fetched code, not this repository: `git init`, fetch `sha` from GitLab with the
 # deploy token of the `release` environment, check `HEAD == sha`. `./.github/actions/setup-bun` and `dynwork/script/*`
 # are the code's own. The token never goes in a URL or in `.git/config`: it is sent as a masked Basic header on the
@@ -51,6 +53,10 @@ on:
         default: ""
       update:
         description: In a test, also try that an install updates itself (Windows and Linux)
+        type: boolean
+        default: false
+      move:
+        description: In a test, only rehearse how a person's data moves from today's Dynwork (Windows and Linux); nothing is packed
         type: boolean
         default: false
 
@@ -201,6 +207,7 @@ jobs:
   package:
     name: package ${{ matrix.target }}
     needs: prepare
+    if: ${{ !inputs.move }}
     strategy:
       fail-fast: false
       matrix:
@@ -330,7 +337,7 @@ jobs:
     name: prove ${{ matrix.target }}
     needs: [prepare, package]
     # A target that did not build fails here for want of its pack; the others are tried all the same.
-    if: ${{ !cancelled() && needs.prepare.result == 'success' }}
+    if: ${{ !cancelled() && !inputs.move && needs.prepare.result == 'success' }}
     strategy:
       fail-fast: false
       matrix:
@@ -472,11 +479,55 @@ jobs:
           if-no-files-found: ignore
           retention-days: 3
 
+  # It builds the app for itself, with the questions of a rehearsal in it. Nothing the compiler or the apps say is printed,
+  # since this log is public and the code is not: only steps and counts. The rest is in `logs.cms`, sealed with a public key
+  # that is in the code.
+  move:
+    name: move ${{ matrix.target }}
+    needs: prepare
+    if: inputs.kind == 'test' && inputs.move && needs.prepare.outputs.updates != '[]'
+    strategy:
+      fail-fast: false
+      matrix:
+        include: ${{ fromJSON(needs.prepare.outputs.updates) }}
+    runs-on: ${{ matrix.host }}
+    environment: release
+    timeout-minutes: 180
+    env:
+      DYNWORK_REHEARSAL_MACHINE: "1"
+    steps:
+      - *fetch
+
+      - name: Set up Bun
+        uses: ./.github/actions/setup-bun
+
+      - *rpm
+
+      - *rust
+
+      - *linux-tools
+
+      - *cargo
+
+      - *desktop
+
+      - name: Rehearse the move
+        run: bun dynwork/script/rune-move-runner.ts
+
+      - name: Keep the counts and the sealed logs
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: move-${{ matrix.target }}
+          path: dist/move
+          if-no-files-found: ignore
+          retention-days: 7
+
   publish:
     name: publish
     # Only when every target built and was tried: a release missing a platform that was asked for is not published.
     needs: [prepare, package, prove]
-    if: inputs.kind == 'beta'
+    if: inputs.kind == 'beta' && !inputs.move
     runs-on: ubuntu-24.04
     environment: release
     timeout-minutes: 30
