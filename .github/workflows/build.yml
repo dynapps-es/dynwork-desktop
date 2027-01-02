@@ -14,6 +14,12 @@ name: build
 # are the code's own. The token never goes in a URL or in `.git/config`: it is sent as a masked Basic header on the
 # fetch alone, and only that step sees it.
 #
+# A `beta-test` build packs a beta as `beta` does, from a branch and with no tag, and publishes nothing: the installers
+# are workflow artifacts kept 3 days.
+#
+# Commits whose client is Rune (they have `dynwork/packages/build/src/rune-package.ts`) also compile it with cargo, so
+# those jobs get the Rust toolchain, each system's build tools and a cache; older commits skip all of it.
+#
 # Signing by Apple and Microsoft is off while the repository variables `MAC_SIGNING` and `WINDOWS_SIGNING` are not
 # `true`: no Developer ID or Artifact Signing secret reaches any step. Until then macOS packs are signed with DynWork's
 # self-signed certificate, whose `.p12` only the macOS packing step sees, so each Mac build updates to the next. The
@@ -24,9 +30,9 @@ on:
   workflow_dispatch:
     inputs:
       kind:
-        description: canary, beta or stable publish; test builds and update-test checks the update path, publishing nothing
+        description: canary, beta or stable publish; test, beta-test (a beta from a branch) and update-test publish nothing
         type: choice
-        options: [canary, beta, stable, test, update-test]
+        options: [canary, beta, stable, test, beta-test, update-test]
         required: true
       ref:
         description: Branch or tag in GitLab the commit belongs to (the tag itself for beta and stable)
@@ -41,7 +47,7 @@ on:
         type: string
         default: ""
       version:
-        description: The tag of a beta (X.Y.Z-beta.N) or stable (X.Y.Z); empty for canary and test
+        description: The tag of a beta (X.Y.Z-beta.N) or stable (X.Y.Z), or the version of a beta-test; empty for canary and test
         type: string
         default: ""
 
@@ -50,9 +56,9 @@ on:
 concurrency:
   group: >-
     ${{ inputs.kind == 'canary' && 'build-canary' ||
-    (inputs.kind == 'test' || inputs.kind == 'update-test') && format('build-{0}-{1}', inputs.kind, inputs.ref) ||
+    (inputs.kind == 'test' || inputs.kind == 'beta-test' || inputs.kind == 'update-test') && format('build-{0}-{1}', inputs.kind, inputs.ref) ||
     format('build-{0}-{1}', inputs.kind, github.run_id) }}
-  cancel-in-progress: ${{ inputs.kind == 'canary' || inputs.kind == 'test' || inputs.kind == 'update-test' }}
+  cancel-in-progress: ${{ inputs.kind == 'canary' || inputs.kind == 'test' || inputs.kind == 'beta-test' || inputs.kind == 'update-test' }}
 
 permissions:
   contents: read
@@ -78,6 +84,7 @@ jobs:
       channel: ${{ steps.version.outputs.channel }}
       version: ${{ steps.version.outputs.version }}
       gated: ${{ steps.gated.outputs.gated }}
+      rune: ${{ steps.gated.outputs.rune }}
     steps:
       - name: Check the inputs and pick the runners
         id: inputs
@@ -104,6 +111,9 @@ jobs:
               [ -z "$VERSION" ] || fail "an update-test build takes no version: the update test picks its two"
               [ -z "$TARGETS" ] || fail "an update-test build takes no targets: it runs on mac-arm64, windows-x64 and linux-x64"
               TARGETS='["mac-arm64","windows-x64","linux-x64"]'
+              ;;
+            beta-test)
+              [[ "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+-beta\.[1-9][0-9]*$ ]] || fail "a beta-test's version is X.Y.Z-beta.N, not \"$VERSION\""
               ;;
             beta)
               [[ "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+-beta\.[1-9][0-9]*$ ]] || fail "a beta's version is X.Y.Z-beta.N, not \"$VERSION\""
@@ -178,6 +188,11 @@ jobs:
         env:
           KIND: ${{ inputs.kind }}
         run: |
+          if [ -f dynwork/packages/build/src/rune-package.ts ]; then
+            echo "rune=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "rune=false" >> "$GITHUB_OUTPUT"
+          fi
           if [ -f dynwork/script/update-test.ts ]; then
             echo "gated=true" >> "$GITHUB_OUTPUT"
           elif [ "$KIND" = update-test ]; then
@@ -223,11 +238,16 @@ jobs:
               version=""
               channel=canary
               ;;
-            beta)
+            beta | beta-test)
               [ "${VERSION%-beta.*}" = "$identity" ] || fail "$VERSION is not a beta of $identity, the version in identity.ts"
               version=$VERSION
               channel=internal
-              { printf 'Beta %s\n\n%s\n\n' "$version" "$source"; cat dynwork/releases/install.md; } > "$notes"
+              # A beta with notes of its own says in them how to install it.
+              if [ -s "dynwork/releases/$version.md" ]; then
+                { cat "dynwork/releases/$version.md"; printf '\n%s\n' "$source"; } > "$notes"
+              else
+                { printf 'Beta %s\n\n%s\n\n' "$version" "$source"; cat dynwork/releases/install.md; } > "$notes"
+              fi
               ;;
             stable)
               [ "$VERSION" = "$identity" ] || fail "$VERSION does not match $identity, the version in identity.ts"
@@ -258,7 +278,7 @@ jobs:
           printf '%s %s, channel %s, from %s@%s\n' "$KIND" "$version" "$channel" "$REF" "$SHA" >> "$GITHUB_STEP_SUMMARY"
 
       - name: Keep the notes for publishing
-        if: inputs.kind != 'test' && inputs.kind != 'update-test'
+        if: inputs.kind != 'test' && inputs.kind != 'beta-test' && inputs.kind != 'update-test'
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: notes
@@ -276,7 +296,7 @@ jobs:
         include: ${{ fromJSON(needs.prepare.outputs.include) }}
     runs-on: ${{ matrix.host }}
     environment: release
-    timeout-minutes: 60
+    timeout-minutes: ${{ needs.prepare.outputs.rune == 'true' && 150 || 60 }}
     env:
       NODE_OPTIONS: --max-old-space-size=4096
       DYNWORK_CHANNEL: ${{ needs.prepare.outputs.channel }}
@@ -293,6 +313,39 @@ jobs:
       - name: Set up rpm
         if: runner.os == 'Linux'
         run: sudo apt-get update && sudo apt-get install -y --no-install-recommends rpm
+
+      # What OpenCode's own desktop build installs on each system (`.github/workflows/_build-desktop.yml` of the code). The
+      # toolchain is the one `packages/desktop/rust-toolchain.toml` pins.
+      - name: Set up Rust
+        if: needs.prepare.outputs.rune == 'true'
+        working-directory: packages/desktop
+        run: rustup toolchain install
+
+      - name: Set up the build tools of Linux
+        if: needs.prepare.outputs.rune == 'true' && runner.os == 'Linux'
+        run: |
+          sudo apt-get install -y --no-install-recommends clang cmake pkg-config nasm binutils zstd jq \
+            libfontconfig1-dev libxkbcommon-dev libwayland-dev libx11-dev libxcb1-dev libdbus-1-dev libudev-dev \
+            libssl-dev squashfs-tools
+          bash packages/desktop/scripts/setup-linux-zig-cc.sh --glibc 2.31 --mode desktop
+
+      - name: Set up the build tools of macOS
+        if: needs.prepare.outputs.rune == 'true' && runner.os == 'macOS'
+        run: |
+          command -v zstd > /dev/null || brew install zstd
+          if [ "$RUNNER_ARCH" = X64 ]; then command -v nasm > /dev/null || brew install nasm; fi
+
+      # Sources only: a compiled target of this app is several gigabytes, more than the cache of a repository holds for
+      # five systems.
+      - name: Cache the Rust sources
+        if: needs.prepare.outputs.rune == 'true'
+        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
+        with:
+          path: |
+            ~/.cargo/registry/index
+            ~/.cargo/registry/cache
+            ~/.cargo/git/db
+          key: cargo-${{ matrix.target }}-${{ hashFiles('packages/desktop/Cargo.lock') }}
 
       # The update test runs the AppImage and then the deb on a display of their own (Xvfb). The AppImage needs FUSE 2,
       # and Electron's sandbox the user namespaces Ubuntu 24.04 keeps from apps AppArmor does not know. The deb's updater
@@ -320,9 +373,14 @@ jobs:
       - name: Package, self-signed
         if: runner.os == 'macOS' && vars.MAC_SIGNING != 'true'
         env:
+          RUNE: ${{ needs.prepare.outputs.rune }}
           MAC_SELF_SIGNED_P12: ${{ secrets.MAC_SELF_SIGNED_P12 }}
           MAC_SELF_SIGNED_PASSWORD: ${{ secrets.MAC_SELF_SIGNED_PASSWORD }}
         run: |
+          if [ "$RUNE" = true ]; then
+            echo "::error::this commit's macOS pack needs the Developer ID: set the repository variable MAC_SIGNING to true"
+            exit 1
+          fi
           # A commit from before the self-signed mode packs ad hoc, as it always has.
           if ! grep -q DYNWORK_MAC_KEYCHAIN dynwork/packages/build/src/signing.ts; then
             unset MAC_SELF_SIGNED_P12 MAC_SELF_SIGNED_PASSWORD
@@ -476,7 +534,7 @@ jobs:
     name: publish
     # Only when every target built and the gate let it: a release missing a platform that was asked for is not published.
     needs: [prepare, package, gate]
-    if: inputs.kind != 'test' && inputs.kind != 'update-test'
+    if: inputs.kind != 'test' && inputs.kind != 'beta-test' && inputs.kind != 'update-test'
     runs-on: ubuntu-24.04
     environment: release
     timeout-minutes: 30
@@ -506,10 +564,13 @@ jobs:
           shopt -s nullglob
           mkdir dist
           mac=()
+          linux=()
           for file in artifacts/*/*; do
             name=$(basename "$file")
             if [ "$name" = latest-mac.yml ]; then
               mac+=("$file")
+            elif [ "$name" = latest-linux.yml ]; then
+              linux+=("$file")
             elif [ -e "dist/$name" ]; then
               echo "::error::two targets produced $name"
               exit 1
@@ -520,6 +581,11 @@ jobs:
           if [ "${#mac[@]}" -gt 0 ]; then
             # shellcheck disable=SC2016 # $item is yq's, not the shell's
             yq eval-all '. as $item ireduce ({}; . *+ $item)' "${mac[@]}" > dist/latest-mac.yml
+          fi
+          # Rune's updater reads one latest-linux.yml for both architectures; before it each had a file of its own.
+          if [ "${#linux[@]}" -gt 0 ]; then
+            # shellcheck disable=SC2016 # $item is yq's, not the shell's
+            yq eval-all '. as $item ireduce ({}; . *+ $item)' "${linux[@]}" > dist/latest-linux.yml
           fi
           ls -l dist
 
@@ -563,6 +629,15 @@ jobs:
             fi
             if [ "${#feeds[@]}" -gt 0 ]; then gh release upload "$1" "${feeds[@]}" --clobber; fi
           }
+          # Whether this release is older than what dynwork-beta offers, by their X.Y.Z: a stable made for the people still on
+          # the version before must not take the place of a newer beta. No beta install would take it (none moves down),
+          # but the feed would stop offering the beta, and its download links would give the older app.
+          behind() {
+            offered=$(gh release download dynwork-beta --pattern latest-mac.yml --output - 2> /dev/null | yq '.version // ""' || true)
+            if [ -z "$offered" ]; then return 1; fi
+            [ "${offered%%-*}" != "${VERSION%%-*}" ] &&
+              [ "$(printf '%s\n' "${offered%%-*}" "${VERSION%%-*}" | sort -V | tail -n 1)" = "${offered%%-*}" ]
+          }
           case "$KIND" in
             canary)
               rolling dynwork-canary "Dynwork Canary"
@@ -575,7 +650,11 @@ jobs:
             stable)
               gh release create "$VERSION" "${installers[@]}" "${staged[@]}" "${feeds[@]}" --target "$GITHUB_SHA" \
                 --latest --title "Dynwork $VERSION" --notes-file notes.md
-              rolling dynwork-beta "Dynwork Beta"
+              if behind; then
+                echo "::notice::dynwork-beta offers $offered, newer than $VERSION: it is left as it is"
+              else
+                rolling dynwork-beta "Dynwork Beta"
+              fi
               ;;
           esac
 

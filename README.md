@@ -74,6 +74,16 @@ gh workflow run build.yml -R dynapps-es/dynwork-desktop \
   -f kind=test -f ref=<branch> -f sha=<full commit sha> -f targets='["mac-arm64","windows-x64","linux-x64"]'
 ```
 
+A beta can be tried the same way before its tag exists: `kind=beta-test` with `version=X.Y.Z-beta.N` packs the installers a
+`beta` would, from a branch, as artifacts kept 3 days. It publishes nothing.
+
+Commits whose client is Rune compile it with cargo, which takes much longer than packing did: their jobs install the
+Rust toolchain and each system's build tools, and have 150 minutes instead of 60. Their macOS pack is signed with the
+Developer ID and notarized or it fails; there is no self-signed one.
+
+A stable older than the beta that `dynwork-beta` offers (a fix for the version before, while the next one is in beta) is
+published as the latest release and leaves `dynwork-beta` alone.
+
 ### The update test
 
 An `update-test` build proves that the commit's packed app updates itself: on `mac-arm64` (signed with the self-signed
@@ -100,7 +110,7 @@ to another client (Rune) by update.
 Not covered: Windows Smart App Control on an unsigned update, and the deb/rpm admin prompt (pkexec), which a CI machine
 cannot answer; nor the rpm or the ARM64 and Intel Mac builds.
 
-The inputs are `kind` (`canary`, `beta`, `stable`, `test` or `update-test`), `ref` (the GitLab branch or tag; for a beta or stable the
+The inputs are `kind` (`canary`, `beta`, `stable`, `test`, `beta-test` or `update-test`), `ref` (the GitLab branch or tag; for a beta or stable the
 tag itself), `sha` (the full commit, which must be in GitLab), `targets` (a JSON list of `mac-arm64`, `mac-x64`,
 `windows-x64`, `linux-x64` and `linux-arm64`; empty is all five, and a stable always builds all five) and `version` (the tag of a beta or stable; empty for canary, test and update-test, which takes no targets either). Each run is named
 `<kind> <ref> <sha>`.
