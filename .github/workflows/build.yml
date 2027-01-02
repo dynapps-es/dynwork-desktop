@@ -9,7 +9,7 @@ name: build
 #
 # Every pack is then tried on a machine of its system (`prove`): over today's released Dynwork, opened, signed in to a fake
 # instance, and uninstalled. A beta is published only when every one passed. A test can also pack two versions of a trial and
-# have one update itself to the other on Windows and Linux (`update`); macOS has its own, run on a person's Mac.
+# have one update itself to the other (`update`).
 #
 # A test with `move` packs nothing: it rehearses, over the released Dynwork, how the first start brings a person's data.
 #
@@ -52,7 +52,7 @@ on:
         type: string
         default: ""
       update:
-        description: In a test, also try that an install updates itself (Windows and Linux)
+        description: In a test, also try that an install updates itself
         type: boolean
         default: false
       move:
@@ -87,7 +87,7 @@ jobs:
     timeout-minutes: 15
     outputs:
       include: ${{ steps.inputs.outputs.include }}
-      updates: ${{ steps.inputs.outputs.updates }}
+      moves: ${{ steps.inputs.outputs.moves }}
     steps:
       - name: Check the inputs and pick the runners
         id: inputs
@@ -131,7 +131,7 @@ jobs:
             fail "targets must be a non-empty list of mac-arm64, mac-x64, windows-x64, linux-x64 or linux-arm64, not $TARGETS"
           fi
           echo "include=$include" >> "$GITHUB_OUTPUT"
-          echo "updates=$(jq -c '[.[] | select(.target | startswith("mac") | not)]' <<<"$include")" >> "$GITHUB_OUTPUT"
+          echo "moves=$(jq -c '[.[] | select(.target | startswith("mac") | not)]' <<<"$include")" >> "$GITHUB_OUTPUT"
 
       # Defined once here and repeated by alias in the other jobs that need the code.
       - &fetch
@@ -248,7 +248,8 @@ jobs:
             libssl-dev squashfs-tools
           bash packages/desktop/scripts/setup-linux-zig-cc.sh --glibc 2.31 --mode desktop
 
-      - name: Set up the build tools of macOS
+      - &mac-tools
+        name: Set up the build tools of macOS
         if: runner.os == 'macOS'
         run: |
           command -v zstd > /dev/null || brew install zstd
@@ -425,14 +426,14 @@ jobs:
   update:
     name: update ${{ matrix.target }}
     needs: prepare
-    if: inputs.kind == 'test' && inputs.update && needs.prepare.outputs.updates != '[]'
+    if: inputs.kind == 'test' && inputs.update
     strategy:
       fail-fast: false
       matrix:
-        include: ${{ fromJSON(needs.prepare.outputs.updates) }}
+        include: ${{ fromJSON(needs.prepare.outputs.include) }}
     runs-on: ${{ matrix.host }}
     environment: release
-    timeout-minutes: 240
+    timeout-minutes: 350
     env:
       NODE_OPTIONS: --max-old-space-size=4096
       DYNWORK_REHEARSAL_MACHINE: "1"
@@ -448,9 +449,36 @@ jobs:
 
       - *linux-tools
 
+      - *mac-tools
+
       - *cargo
 
       - *desktop
+
+      # Three versions of the trial, which no one publishes, signed as ours and not notarized: an update has to be our team's.
+      # The certificate is handled as in the job `package`.
+      - name: Try the update of a Mac install
+        if: runner.os == 'macOS'
+        env:
+          CSC_LINK: ${{ secrets.CSC_LINK }}
+          CSC_KEY_PASSWORD: ${{ secrets.CSC_KEY_PASSWORD }}
+        run: |
+          keychain="$RUNNER_TEMP/dynwork-developer-id.keychain-db"
+          p12="$RUNNER_TEMP/dynwork-developer-id.p12"
+          password=$(openssl rand -hex 24)
+          echo "::add-mask::$password"
+          trap 'security delete-keychain "$keychain" 2> /dev/null || true; rm -f "$p12"' EXIT
+          security create-keychain -p "$password" "$keychain"
+          security set-keychain-settings "$keychain"
+          security unlock-keychain -p "$password" "$keychain"
+          (umask 077 && printf '%s' "$CSC_LINK" | base64 --decode > "$p12")
+          security import "$p12" -k "$keychain" -P "$CSC_KEY_PASSWORD" -T /usr/bin/codesign > /dev/null
+          rm -f "$p12"
+          security set-key-partition-list -S apple-tool:,apple:,codesign: -s -k "$password" "$keychain" > /dev/null
+          # shellcheck disable=SC2046 # one path per line, none with spaces
+          security list-keychains -d user -s "$keychain" $(security list-keychains -d user | tr -d '"')
+          unset CSC_LINK CSC_KEY_PASSWORD
+          bun dynwork/script/rune-update.ts --root .dynwork/update
 
       - name: Try the update of a Windows install
         if: runner.os == 'Windows'
@@ -485,11 +513,11 @@ jobs:
   move:
     name: move ${{ matrix.target }}
     needs: prepare
-    if: inputs.kind == 'test' && inputs.move && needs.prepare.outputs.updates != '[]'
+    if: inputs.kind == 'test' && inputs.move && needs.prepare.outputs.moves != '[]'
     strategy:
       fail-fast: false
       matrix:
-        include: ${{ fromJSON(needs.prepare.outputs.updates) }}
+        include: ${{ fromJSON(needs.prepare.outputs.moves) }}
     runs-on: ${{ matrix.host }}
     environment: release
     timeout-minutes: 180
